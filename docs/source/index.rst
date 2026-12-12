@@ -6,15 +6,15 @@
 Introduction
 =======================================
 
-Preferential Voting Tools (``pref_voting``) is a Python library that can be used to study and run elections with different preferential voting methods (graded voting methods and cardinal voting methods are also included for comparison).  In a preferential voting election, each voter submits a *ranking* of the candidates, and the winners are determined based on the submitted rankings.  The rankings may include ties between candidates, and some candidates may be left off the ranking. 
- 
-The main objective is to create a set of tools that can be used by researchers to study voting methods, teachers to present topics in voting theory, and election administrators to run elections. Use the following website to run an election using the preferential voting method Stable Voting: https://stablevoting.org/ 
+Preferential Voting Tools (``pref_voting``) is a Python library that can be used to study and run elections with different preferential voting methods (graded voting methods and cardinal voting methods are also included for comparison).  In a preferential voting election, each voter submits a *ranking* of the candidates, and the winners are determined based on the submitted rankings.  The rankings may include ties between candidates, and some candidates may be left off the ranking.
 
-The library is developed by Wes Holliday (http://wesholliday.net) and Eric Pacuit (https://pacuit.org). 
+The main objective is to create a set of tools that can be used by researchers to study voting methods, teachers to present topics in voting theory, and election administrators to run elections. Use the following website to run an election using the preferential voting method Stable Voting: https://stablevoting.org/
 
-**Survey articles about voting methods** 
+The library is developed by Wes Holliday (http://wesholliday.net) and Eric Pacuit (https://pacuit.org).
 
-- E. Pacuit (2019). `Voting methods <https://plato.stanford.edu/entries/voting-methods/>`_, Stanford Encyclopedia of Philosophy. 
+**Survey articles about voting methods**
+
+- E. Pacuit (2019). `Voting methods <https://plato.stanford.edu/entries/voting-methods/>`_, Stanford Encyclopedia of Philosophy.
 
 - W. Zwicker (2016). `Introduction to the theory of voting <https://www.cambridge.org/core/books/abs/handbook-of-computational-social-choice/introduction-to-the-theory-of-voting/7C7A70249A972A4AC56E8938AD27464E>`_, Handbook of Computational Social Choice.
 
@@ -30,22 +30,22 @@ Wesley H. Holliday and Eric Pacuit (2025). pref_voting: The Preferential Voting 
 
 .. code-block:: bibtex
 
-   @article{HollidayPacuit2025, 
-     author = {Wesley H. Holliday and Eric Pacuit}, 
-     title = {pref_voting: The Preferential Voting Tools package for Python}, 
+   @article{HollidayPacuit2025,
+     author = {Wesley H. Holliday and Eric Pacuit},
+     title = {pref_voting: The Preferential Voting Tools package for Python},
      journal = {Journal of Open Source Software},
-     year = {2025}, 
-     publisher = {The Open Journal}, 
-     volume = {10}, 
-     number = {105}, 
-     pages = {7020}, 
+     year = {2025},
+     publisher = {The Open Journal},
+     volume = {10},
+     number = {105},
+     pages = {7020},
      doi = {10.21105/joss.07020}
    }
 
 Axiom Satisfaction/Violation Database
 ------------------------
 
-We maintain a database showing whether various voting methods satisfy or violate various axioms: 
+We maintain a database showing whether various voting methods satisfy or violate various axioms:
 
 * `Dominance Axioms - Profile <axiom_violations_dominance_axioms_profile.html>`_
 
@@ -79,9 +79,9 @@ Related resources
 
 - prefsampling (https://comsoc-community.github.io/prefsampling/) - A Python library for sampling from preference profiles with respect to different probability models.
 
-- PrefLib (https://www.preflib.org/) - A database of election data. 
+- PrefLib (https://www.preflib.org/) - A database of election data.
 
-- Mapel (https://github.com/szufix/mapel) - Mapel (Map of Elections) is a Python package that can be used to simulate elections.  
+- Mapel (https://github.com/szufix/mapel) - Mapel (Map of Elections) is a Python package that can be used to simulate elections.
 
 - https://voting.ml/ - An online tool to study *maximal lotteries* (a Condorcet consistent probabilistic voting method).
 
@@ -118,7 +118,7 @@ Contents
    weighted_majority_graphs
    io
    interfaces
-   
+
 .. toctree::
    :maxdepth: 2
    :caption: Generating Elections
@@ -165,7 +165,7 @@ Contents
    analysis_overview
    analysis_of_procedures
    analysis_of_profiles
-
+   benchmarks
 
 Index
 ----------------------

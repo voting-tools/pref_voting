@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark results · pref_voting</title>
+<style>
+:root{--ink:#142e45;--muted:#50677b;--faint:#d9e3eb;--teal:#006961;--wash:#e3f4ef;--red:#9e311b;--amber:#854407;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#f8fafc;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{background:white;border-bottom:1px solid var(--faint)}
+header>div,main{width:min(1220px,94vw);margin:auto}
+header>div,.brand,.actions,.controls,.line,.pages{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header>div,.line,.pages{justify-content:space-between}
+header>div{padding:14px 0}
+.brand{font:600 18px ui-monospace,monospace;letter-spacing:-.6px}
+.brand span{letter-spacing:normal;font:500 15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--muted);border-left:1px solid var(--faint);padding-left:13px;margin-left:3px}
+svg{background:var(--ink);border-radius:8px}
+button,select,input{padding:9px 12px;border:1px solid #bccdd9;background:white;color:inherit;font:inherit;font-size:14px;border-radius:7px;max-width:100%}
+button,select,summary{cursor:pointer}
+button{font-weight:550}
+button:hover,select:hover{border-color:var(--teal);color:var(--teal)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #3986ce;outline-offset:2px}
+.primary,.primary:hover{background:var(--teal);border-color:var(--teal);color:white}
+.primary:hover{background:#00554f}
+main{display:grid;grid-template-columns:210px minmax(0,1fr);gap:32px;padding:30px 0 40px;align-items:start}
+nav{position:sticky;top:16px}
+nav div{padding:14px 0;border-top:1px solid var(--faint)}
+nav div:first-child{padding-top:0;border:0}
+nav button{display:block;text-align:left;width:100%;border:0;background:transparent;font-size:15px;color:var(--muted);font-weight:500;padding:10px 12px;margin:1px 0}
+nav button:hover{background:#edf2f6}
+nav button[aria-pressed=true]{background:var(--wash);color:var(--teal);font-weight:650}
+nav h2{font-size:12px;letter-spacing:.7px;text-transform:uppercase;margin:0 12px 7px;color:var(--muted)}
+#category{display:none}
+h1{font-size:clamp(26px,3vw,34px);line-height:1.2;letter-spacing:-.8px;margin:0}
+p{color:var(--muted);margin:7px 0}
+#meta{font-size:14px;margin:0;overflow-wrap:anywhere}
+#note,#warning{background:var(--wash);border-radius:8px;padding:12px 15px;font-size:14px;margin:14px 0;overflow-wrap:anywhere}
+#warning{color:#743805;background:#fff0db}
+#note button,#reset{font-size:13px;padding:5px 10px}
+#warning:empty{display:none}
+.controls{margin:20px 0 12px;align-items:end}
+.controls label{font-size:13px;font-weight:550;color:var(--muted);flex:1}
+.controls select,.controls input{display:block;width:100%;margin-top:4px;color:var(--ink);font-weight:400}
+#kindLabel{flex:2.1;min-width:216px}
+#query{flex:1.6;min-width:155px}
+#candidates,#voters{min-width:100px}
+#description,#overall{font-size:14px}
+#experiment{margin:10px 0;font-size:14px}
+#experiment summary{color:var(--teal);font-weight:550}
+#experiment dl{display:grid;grid-template-columns:auto auto;gap:5px 20px;max-width:520px}
+#experiment dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#overall{color:var(--teal)}
+#counts{margin:18px 0 10px;font-size:14px;color:var(--muted)}
+input[type=checkbox]{accent-color:var(--teal);vertical-align:middle;margin:0 4px 2px 0}
+#counts label{cursor:pointer}
+#timeoutsLabel{color:var(--red);font-weight:550}
+#pages{margin-top:13px}
+.scroll{border:1px solid var(--faint);border-radius:10px;overflow:auto;background:white;max-height:66vh}
+table{border-spacing:0;border-collapse:separate;width:100%;text-align:left;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:13px 16px;border-bottom:1px solid #e6ebf0;vertical-align:top}
+thead th{position:sticky;top:0;z-index:2;background:#ecf1f6;white-space:nowrap;padding:0}
+thead button{border:0;background:transparent;text-align:inherit;width:100%;border-radius:0;font-weight:600;padding:12px 16px}
+thead button:hover{text-decoration:underline}
+thead th[aria-sort]{color:var(--teal)}
+tbody th{min-width:164px;font-weight:550;overflow-wrap:anywhere}
+td,thead th:not(:first-child){text-align:right}
+td{white-space:nowrap}
+td.result{color:var(--teal);font-weight:600}
+td.status{min-width:138px;color:var(--muted)}
+tr:last-child>*{border-bottom:0}
+tbody tr:hover>*{background:#f6fbfb}
+tbody tr:is(.timeout,.failed)>*{background:#ffebeb}
+tbody tr:is(.timeout,.failed):hover>*{background:#ffdfdf}
+.exclusions summary{color:var(--red);margin-top:4px}
+.exclusions strong{display:block;margin-top:6px}
+#failures{background:#ffebeb;padding:12px 15px;border-radius:8px;margin-top:12px;overflow-wrap:anywhere}
+td.limit{color:var(--red);font-weight:600}
+small{display:block;font-size:12px;color:var(--muted);white-space:normal;font-weight:400;line-height:1.5;margin-top:3px}
+.error,.alert{font-weight:550;white-space:normal;font-size:13px}
+.error{color:var(--red)}
+.alert{color:var(--amber)}
+details{font-size:13px;color:var(--muted);font-weight:400}
+td details{max-width:270px;white-space:normal;margin-left:auto}
+td details[open]{min-width:170px}
+details p{margin:6px 0;overflow-wrap:anywhere}
+summary:hover{text-decoration:underline}
+#empty{margin:20px}
+#excluded,#about{padding:9px 0}
+#download{font-size:13px;padding:5px 10px}
+footer{margin:12px 0 0;font-size:13px;color:var(--muted)}
+/* The docs show the published run. Only --html adds the local file controls. */
+body:not(.standalone) .local-only,[hidden]{display:none!important}
+@media(max-width:970px){
+ main{display:block;padding-top:16px}
+ nav{display:none}
+ #category{display:block;margin:0 0 16px;width:100%;font-weight:600}
+ h1{font-size:25px}
+}
+@media(max-width:680px){
+ .brand{font-size:16px}
+ header>div{padding:10px 0}
+ .actions{gap:6px}
+ button,select,input{font-size:13px;padding:8px}
+ .controls{margin-top:12px;gap:8px}
+ #query,#kindLabel{min-width:100%}
+ #description,#meta,#counts{font-size:13px}
+ th,td,thead button{font-size:13px;padding:10px 8px}
+ tbody th{min-width:96px}
+ td.status{min-width:82px}
+ tbody th,thead th:first-child{position:sticky;left:0;z-index:1;background:white;max-width:146px}
+ thead th:first-child{background:#ecf1f6;z-index:3}
+ .scroll{max-height:70vh}
+}
+</style>
+</head>
+<body>
+<header><div>
+  <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+    <path d="M8 9H24M8 16H20M8 23H15" stroke="#8be2cf" stroke-width="3" stroke-linecap="round"/>
+  </svg>pref_voting<span>Benchmark results</span></div>
+  <div class="actions local-only">
+    <button id="open" title="Show one saved JSON file in this tab">View saved run</button>
+    <button id="compare" class="primary" title="Choose a second JSON file to compare with the run on screen">Compare with another run</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+</div></header>
+<main>
+  <nav aria-label="Benchmarks"></nav>
+  <section>
+    <select id="category" aria-label="Benchmark category"></select>
+    <div class="line"><h1></h1><div class="line"><p id="meta"></p><button id="reset" hidden>Show original run</button></div></div>
+    <div id="note" hidden>
+      <div class="line"><strong id="trialName"></strong><button id="clear">Close comparison</button></div>
+      <div id="trialInfo"></div>
+    </div>
+    <div id="warning" role="alert"></div>
+    <div id="failures" class="error" role="alert" hidden></div>
+    <div class="controls">
+      <label id="kindLabel"><span>Profile type</span><select id="input"></select></label>
+      <label id="candLabel">Candidates<select id="candidates"></select></label>
+      <label id="voterLabel">Voters<select id="voters"></select></label>
+      <label id="widthLabel" hidden>Grades per reviewer<select id="width"></select></label>
+      <label id="query">Search<input id="search" type="search" placeholder="Find a method"></label>
+    </div>
+    <p id="description"></p>
+    <details id="experiment" hidden><summary></summary><div></div></details>
+    <p id="overall" hidden></p>
+    <div id="counts" class="line">
+      <span id="count" role="status"></span>
+      <div class="actions">
+        <label id="matchedLabel" hidden><input type="checkbox" id="matched">Matching rows only</label>
+        <label id="timeoutsLabel"><input type="checkbox" id="timeoutsOnly">Timeouts only (<span id="timeoutCount">0</span>)</label>
+      </div>
+    </div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Benchmark results">
+      <table><thead></thead><tbody></tbody></table>
+      <p id="empty" hidden>No results for these filters.</p>
+    </div>
+    <div class="pages" id="pages" hidden><button id="prev">Previous</button><span id="range"></span><button id="next">Next</button></div>
+    <footer>
+      ns = nanoseconds &nbsp; · &nbsp; µs = microseconds &nbsp; · &nbsp; ms = milliseconds
+      <details id="excluded" hidden><summary></summary><p></p></details>
+      <details id="about"><summary>How to read the results</summary>
+        <p id="how"></p>
+        <p>Click a column heading to sort, then click again to reverse the order. Red rows appear at the bottom. Select Timeouts only to show rows where a call timed out or the time budget ran out. With All selected, expand Excluded from the median under a method to see the affected profile types and sizes. Expand the completion count for individual calls.</p>
+        <p id="environment"></p>
+        <p class="local-only">The runner automatically saves a JSON file. This page already includes a run. View saved run displays a different file here. Compare with another run adds a second file alongside the first. Neither changes your files.</p>
+        <p class="local-only">Download JSON copy gives you another copy of the first run, including all sizes and profile types. You only need it if you don’t have that file.</p>
+      </details>
+      <button id="download" class="local-only" title="Download all results from the first run, including rows hidden by filters">Download JSON copy</button>
+    </footer>
+    <noscript>Enable JavaScript to read these saved results.</noscript>
+  </section>
+</main>
+<script src="baseline.js"></script>
+<script>
+'use strict'
+const $ = selector => document.querySelector(selector)
+function el(tag, text, cls) {
+  const node = document.createElement(tag)
+  if (text != null) node.textContent = text
+  if (cls) node.className = cls
+  return node
+}
+const categories = {
+  voting: 'Voting methods', multiwinner: 'Multiwinner methods',
+  probabilistic: 'Probabilistic methods', grading: 'Grading methods',
+  utility: 'UtilityProfile methods', swf: 'SWF methods',
+  profile: 'Profile', pwt: 'ProfileWithTies', grades: 'GradeProfile',
+  pairs: 'PairwiseProfile', generators: 'Generators', panels: 'Shortlisting',
+  simulation: 'Shortlisting simulation', spatial: 'Polarized elections'
+}
+const groups = {
+  'Methods': ['voting','multiwinner','probabilistic','grading','utility','swf'],
+  'Profile operations': ['profile','pwt','grades','pairs'],
+  'Experiments': ['generators','panels','simulation','spatial']
+}
+const inputs = {
+  'Profile':'Profile · strict rankings', 'Complete PWT':'ProfileWithTies · complete',
+  'Truncated':'ProfileWithTies · truncated', 'Tied & partial':'ProfileWithTies · tied and partial',
+  'Grades · six':'GradeProfile · 0–5', 'Grades · binary':'GradeProfile · approval',
+  'Grades · tri':'GradeProfile · −1, 0, 1', 'Grades · cumulative':'GradeProfile · cumulative',
+  'Utility':'UtilityProfile'
+}
+const panelRules = new Map([
+  ['Minimax top 10', 'Find the Minimax winners, remove them together and repeat. Take the first 10 from the resulting ranking.'],
+  ['Borda top 10', 'Select the 10 candidates with the highest sums of pairwise margins.'],
+  ['Copeland top 10', 'Award 1 point for a pairwise win and ½ for a tie. Select the 10 highest scores.'],
+  ['Plurality top 10', 'Each reviewer gives one vote to a highest-graded candidate, choosing randomly among ties.'],
+  ['Approval top 10', 'Each reviewer approves everyone who received their highest grade, even when that grade is below 4.']
+])
+const simulationSteps = new Map([
+  ['One full Shortlisting trial', 'One trial of the 4,000-trial experiment. Generate the panel, apply all four grading conditions and evaluate the eight shortlists under each condition. Only measured at 25 grades per reviewer.'],
+  ['Generate a panel', 'Draw candidate quality, reviewer assignments, errors, individual grading shifts and tie priorities. Generate each reviewer’s grades from 0 to 4.'],
+  ['Prepare the reviewer adjustment', 'Use the assignments to set up the model that corrects for reviewer severity.'],
+  ['Build a GradeProfile', 'Turn the simulated reviewers’ submitted grades into a GradeProfile.'],
+  ['Rank each reviewer’s graded candidates', 'Convert each reviewer’s grades to a ranking with ties, before constructing the profile. Omitted candidates stay unranked.'],
+  ['Approval scores', 'Give one point to each candidate tied for a reviewer’s highest grade. Only the score calculation is timed.'],
+  ['Adjust scores for reviewer severity', 'Fit the project’s reviewer adjustment to the submitted grades using the existing assignments and model.'],
+  ['Convert grades to ProfileWithTies', 'Rank the candidates each reviewer graded, preserve ties and build the profile, including pairwise counts.'],
+  ['Build ProfileWithTies from existing rankings', 'Start with rankings already computed. This isolates profile construction and pairwise counting.'],
+  ['Request the margin matrix again', 'Read profile.margin_matrix a second time on the same profile. This measures the cost of asking for the matrix again.'],
+  ['Mean grade per candidate', 'Compute the mean of each candidate’s five grades for all 100 candidates.'],
+  ['Median grade per candidate', 'Find the middle of each candidate’s five grades for all 100 candidates.'],
+  ['Mean, Borda and Copeland', 'Build both profiles from the submitted grades, get the margins and compute these three scores.'],
+  ['All eight scores', 'Build both profiles and compute Mean, Borda, Copeland, reviewer-adjusted scores, Approval, Plurality, Minimax and Median. The reviewer model is already set up.'],
+  ['Generate a panel and select seven shortlists', 'Use individual reviewer shifts, compute all eight scores and choose ten candidates per rule. The project omits the reviewer-adjusted score from these seven lists.']
+])
+const isPanel = k=>k==='panels' || k==='simulation'
+const trialLabel = k=>isPanel(k)?'trial':k==='spatial'?'election':'seed'
+const operations = {Profile:'profile','Complete PWT':'pwt',Truncated:'pwt',GradeProfile:'grades',PairwiseProfile:'pairs'}
+function section(row) {
+  // Group older saved runs the same way as new runs before matching them.
+  if (row.suite==='methods' && row.input==='Utility') return 'utility'
+  if (row.suite==='methods' && row.group==='voting' && row.method?.startsWith('proportional_methods.'))
+    return 'multiwinner'
+  if (row.suite==='methods') return row.group
+  if (row.suite==='operations') return operations[row.input]
+  return row.suite
+}
+const key = r => JSON.stringify([r.suite, section(r), r.input, r.method || r.name, r.size])
+const unique = values => [...new Set(values)]
+const number = x => Number(x).toLocaleString('en-US')
+const byNumber = (a,b) => a-b
+const fmt = s => {
+  if (s==null) return '—'
+  const [scale,unit] = s<1e-6 ? [1e9,'ns'] : s<1e-3 ? [1e6,'µs'] : s<1 ? [1e3,'ms'] : [1,'s']
+  return Number((s*scale).toPrecision(3))+' '+unit
+}
+const [input,candidates,voters,width,search,timeoutsOnly,matched] =
+  ['#input','#candidates','#voters','#width','#search','#timeoutsOnly','#matched'].map($)
+
+// Older saved runs include two test variants that are outside the benchmark.
+const testMethods=new Set(['margin_based_methods.ranked_pairs_with_test','margin_based_methods.river_with_test'])
+function forReport(run) {
+  const rows=run.rows.filter(r=>!testMethods.has(r.method) &&
+    (r.suite!=='panels' || panelRules.has(r.name))).map(r=>{
+    if(!r.declined) return r
+    // Earlier runs recorded a method returning None in a separate field.
+    return {...r, status:r.completed?'partial':'error', error:r.error || 'Returned None',
+            errors:r.errors+r.declined, declined:0}
+  })
+  return {...run,rows}
+}
+const published=forReport(baseline)
+let base=published, trial=null, items=[], group='voting', sort='name', desc=false, page=0
+let firstFile='', secondFile=''
+const pageSize=150
+
+function options(node, values, label, selected, all) {
+  node.replaceChildren(...values.map(v=>new Option(label(v),v)))
+  if (all) node.prepend(new Option(all,''))
+  node.value = [...node.options].some(o=>o.value===selected) ? selected : values[0]
+}
+
+function showErrors() {
+  const box=$('#failures')
+  box.replaceChildren()
+  for(const run of trial?[base,trial]:[base]) {
+    for(const r of run.rows.filter(failed)) {
+      const label=trial?(run===base?'First run · ':'Second run · '):''
+      const seeds=['empty','errors','declined'].flatMap(k=>r.seeds?.[k] || [])
+      const text=[label+'Error',r.name,inputs[r.input]||r.input,r.size,r.error,
+        seeds.length?trialLabel(r.suite)+(seeds.length>1?'s ':' ')+seeds.join(', '):'']
+      box.append(el('div',text.filter(Boolean).join(' · ')))
+    }
+  }
+  box.hidden=!box.childElementCount
+}
+
+function updateData() {
+  showErrors()
+  const left=new Map(base.rows.map(r=>[key(r),r]))
+  const right=new Map((trial?.rows || []).map(r=>[key(r),r]))
+  items=unique([...left.keys(),...right.keys()]).map(k=>{
+    const a=left.get(k), b=right.get(k), row=a || b
+    const [c,v]=row.size.split('x')
+    const group=section(row)
+    let name=row.name
+    if(group==='utility' && row.group!=='utility')
+      name+=row.group==='swf'?' (ranking)':' (winners)'
+    return {a,b,row,c,v,name,group}
+  })
+  const matches=items.filter(i=>i.a && i.b)
+  matched.checked=!!trial && matches.length<items.length
+  $('#matchedLabel').hidden=!matched.checked
+  $('#note').hidden=!trial
+  $('#reset').hidden=base===published
+  if(trial) {
+    const m=base.meta, t=trial.meta
+    $('#trialName').textContent=['Comparing with '+secondFile,t.label==='Baseline'?'':t.label,t.timestamp].filter(Boolean).join(' · ')
+    const changes=['platform','python','numpy','numba','prefsampling','samples','repeats','timeout','budget','workers','threads']
+      .filter(field=>JSON.stringify(t[field])!==JSON.stringify(m[field]))
+    $('#trialInfo').textContent=number(matches.length)+' matching measurements. Speedup is the first time divided by the second. '+
+      (changes.length?'Different settings include '+changes.join(', ')+'.':'')
+    $('#trialInfo').className=changes.length?'alert':''
+  }
+  buildNav()
+}
+
+function buildNav() {
+  const available=items.filter(i=>!matched.checked || (i.a && i.b))
+  const keys=unique(available.map(i=>i.group))
+  if(!keys.includes(group)) group=keys[0]
+  const category=$('#category')
+  category.replaceChildren()
+  $('nav').replaceChildren()
+  for(const [label,list] of Object.entries(groups)) {
+    const show=list.filter(k=>keys.includes(k))
+    if(!show.length) continue
+    const block=el('div'), opts=el('optgroup')
+    block.append(el('h2',label))
+    opts.label=label
+    for(const k of show) {
+      const b=el('button', categories[k])
+      b.dataset.group=k
+      b.onclick=()=>choose(k)
+      block.append(b)
+      opts.append(new Option(categories[k],k))
+    }
+    $('nav').append(block)
+    category.append(opts)
+  }
+  choose(group)
+}
+function current() {
+  return items.filter(i=>i.group===group && (!matched.checked || (i.a && i.b)))
+}
+function choose(k) {
+  const old=group
+  group=k
+  const scope=current()
+  const panels=isPanel(k), spatial=k==='spatial', methods=scope[0].row.suite==='methods'
+  $('#category').value=k
+  for(const btn of document.querySelectorAll('nav button'))
+    btn.setAttribute('aria-pressed',btn.dataset.group===k)
+  $('h1').textContent=categories[k]+(scope[0].row.suite==='operations'?' operations':'')
+  const kinds=unique(scope.map(i=>i.row.input))
+  const preferred=spatial?'Complete rankings':['voting','multiwinner'].includes(k)?'Profile':k==='pwt'?'Complete PWT':''
+  $('#kindLabel span').textContent=spatial?'Ballots':'Profile type'
+  options(input,kinds,v=>inputs[v]||v,old===k && input.options.length?input.value:preferred,!spatial && kinds.length>1?'All profile types':null)
+  $('#kindLabel').hidden=kinds.length<2
+  $('#candLabel').hidden=$('#voterLabel').hidden=panels || spatial
+  $('#widthLabel').hidden=!panels
+  if(panels) options(width,unique(scope.map(i=>i.c)).sort(byNumber),number,'25','All')
+  else if(!spatial) {
+    options(candidates,unique(scope.map(i=>i.c)).sort(byNumber),number,candidates.options.length?candidates.value:'5','All')
+    setVoters()
+  }
+  $('#description').textContent={
+    voting:'Each method returns a winner set. Rows with timeouts appear in light red at the bottom.',
+    multiwinner:'These methods elect two candidates. Rows with timeouts always appear last, in light red.',
+    probabilistic:'Each method returns a dictionary mapping candidates to their probabilities.',
+    grading:'Each rule uses its own grade scale. The time covers the call on an existing GradeProfile.',
+    utility:'Each rule uses a prepared UtilityProfile. Winners and rankings are timed separately.',
+    swf:'These social welfare functions return a ranking from a prepared Profile.',
+    profile:'Complete strict rankings. Each query uses a prepared Profile.',
+    pwt:'Complete ballots use distinct ranks. Truncated ballots retain a nonempty prefix.',
+    grades:'Each voter grades every candidate on a scale from 0 to 5.',
+    pairs:'Each voter reports one ordered pair. All candidates remain eligible.',
+    generators:'Time to generate an election or perform the indicated conversion, using a fixed seed.'
+  }[k] || ''
+  const m=scope.some(i=>i.a) ? base.meta : trial.meta
+  const settings=k==='panels' ? m.shortlisting : m[k]
+  const label=m.label==='Baseline' ? 'v'+m.pref_voting : m.label
+  $('#meta').textContent=[base===published?'':firstFile,label,(settings?.timestamp || m.timestamp).split(' ')[0]].filter(Boolean).join(' · ')
+  const workers=settings?.workers || m.workers
+  $('#environment').textContent=[
+    'pref_voting '+m.pref_voting, 'Python '+m.python, m.numpy && 'NumPy '+m.numpy, m.numba && 'Numba '+m.numba,
+    [m.platform?.split('-')[0],m.machine].filter(Boolean).join(' '), 'seed '+(settings?.seed ?? m.seed),
+    workers+' worker'+(workers===1?'':'s'), 'source '+m.source
+  ].filter(Boolean).join(' · ')
+  $('#how').textContent=k==='simulation' ?
+    'The full trial follows the Shortlisting project’s fixed, shared, individual and largest-gap grading conditions. For each shortlist, it counts how many of the true top ten were selected and whether the best candidate was selected. The other tasks use individual reviewer shifts. The full trial and the shorter tasks overlap, so don’t add the times.' :
+    spatial ?
+    'The two clusters are centered at (−1.5, 0) and (1.5, 0) with independent standard normal noise on each axis. The first has 3 candidates and 51 voters, the second 2 candidates and 50 voters. Utility is negative squared distance. The same spatial draws produce both ballot versions. Borda uses symmetric scores. Instant Runoff and Bucklin use the library’s rules for truncated ballots.' :
+    panels ?
+    'The simulation generates each reviewer’s grades and builds both profiles before starting the timer. It includes scoring, ranking and selecting exactly 10 candidates. All five rules use the same random order to break ties at the cutoff. Each rule runs on '+m.samples+' panels per workload.' :
+    methods ?
+    'After warm-up, each profile type and size uses up to '+m.samples+' prepared elections. The time limit is '+m.timeout+
+    ' s per attempt and '+m.budget+' s total per case. When time runs out, the remaining calls do not start. Only completed calls count toward the median.'+
+    (k==='voting'?' For Absolute Majority, no majority is a valid timed result.':'') :
+    'After warm-up, the timer repeats the same operation in batches of at least 20 ms and reports the median per call. Hover over a time for the batch size.'
+  search.placeholder=methods||spatial||k==='panels'?'Find a method':'Find an operation'
+  search.value=''
+  timeoutsOnly.checked=false
+  sort=k==='simulation'?'time':'name'
+  desc=k==='simulation'
+  render()
+}
+function setVoters() {
+  const sizes=current().filter(i=>!candidates.value || i.c===candidates.value)
+  options(voters,unique(sizes.map(i=>i.v)).sort(byNumber),number,voters.options.length?voters.value:'101','All')
+}
+
+// One timed-out call or an exhausted budget invalidates the entire profile and size combination.
+const notRun = r=>r?.planned ? r.planned-r.completed-r.errors-r.timeouts-r.declined : 0
+const timedOut = r=>r?.timeoutCases>0 || r?.status==='timeout' || r?.timeouts>0 || notRun(r)>0
+const timeoutRow = i=>timedOut(i.a) || timedOut(i.b)
+const failed = r=>r?.status==='error' || r?.errors>0
+const rowPriority = i=>timeoutRow(i) ? 2 : failed(i.a) || failed(i.b) ? 1 : 0
+// Combined results already exclude each case with a timeout or an error.
+const visibleTime = r=>!r?.count && (timedOut(r) || failed(r)) ? null : r?.median_s
+
+// Use each eligible median once. Keep all call counts so the report can explain exclusions.
+function summarize(rows,unit) {
+  const present=rows.filter(Boolean)
+  if(!present.length) return
+  const timeoutCases=present.filter(timedOut).length
+  const times=present.map(visibleTime).filter(t=>t!=null).sort(byNumber)
+  const mid=Math.floor(times.length/2)
+  const median=!times.length ? null : times.length%2 ? times[mid] : (times[mid-1]+times[mid])/2
+  const problems=present.filter(r=>r.status!=='ok')
+  const result={median_s:median, timed:times.length, count:present.length, timeoutCases, unit, problems,
+                status:problems.length ? 'partial' : 'ok'}
+  if(timeoutCases && !times.length) result.status='timeout'
+  for(const field of ['planned','completed','empty','declined','timeouts','no_majority'])
+    result[field]=present.reduce((total,r)=>total+(r[field]||0),0)
+  result.errors=present.reduce((n,r)=>n+(r.errors || Number(r.status==='error')),0)
+  return result
+}
+function combineCases(list,unit) {
+  const series=new Map()
+  for(const i of list) {
+    const id=i.row.method || i.row.name
+    if(!series.has(id)) series.set(id,[])
+    series.get(id).push(i)
+  }
+  return Array.from(series.values(),parts=>({
+    row:parts[0].row, name:parts[0].name, parts,
+    a:summarize(parts.map(i=>i.a),unit), b:trial ? summarize(parts.map(i=>i.b),unit) : undefined
+  }))
+}
+
+function status(row, meta) {
+  if (!row) return el('span','')
+  const done=row.planned ? row.completed+' / '+row.planned : ''
+  if (row.status==='ok') {
+    const info=el('span',done || 'Complete')
+    if(row.no_majority) {
+      const note=el('small','No majority in '+row.no_majority+' of '+row.planned)
+      note.title='The method finished. Nobody had more than half of the first-place votes in these elections.'
+      info.append(note)
+    }
+    return info
+  }
+  const box=el('details'), errors=row.errors || 0, empty=row.empty || 0
+  const unstarted=notRun(row)
+  const labels=[]
+  if(empty) labels.push(empty+' error'+(empty===1?'':'s')+' · empty winner '+(empty===1?'list':'lists'))
+  if(errors>empty) labels.push((errors-empty)+(empty?' other':'')+' error'+(errors-empty===1?'':'s'))
+  if(row.timeouts) labels.push(row.timeouts+' timed out')
+  if(unstarted>0) labels.push(unstarted+' not run — time limit reached')
+  if(row.timeoutCases && !row.planned) labels.push(row.timeoutCases+' timed out')
+  if(!labels.length) labels.push(row.status==='timeout'?'Timed out':'Error')
+  const summary=el('summary',done || labels.shift(),errors||row.status==='error'?'error':'alert')
+  for(const label of labels) summary.append(el('div',label))
+  box.append(summary)
+  if(row.problems) {
+    for(const r of row.problems) {
+      const [c,v]=r.size.split('x')
+      const size=v?number(c)+' candidates · '+number(v)+' voters':number(c)+' grades per reviewer'
+      const profile=row.unit==='size'?'':(inputs[r.input]||r.input)+' · '
+      box.append(el('p',profile+size))
+      box.append(status(r,meta))
+    }
+    return box
+  }
+  if(row.error && !empty) box.append(el('p',row.error))
+  if(row.no_majority) box.append(el('p','No majority in '+row.no_majority+' completed elections.'))
+  for(const [type,seeds] of Object.entries(row.seeds || {})) {
+    const reason={errors:'Error for',empty:'Empty result for',no_majority:'No majority for',timeouts:'Timeout for',
+                  declined:'Returned None for'}[type]
+    box.append(el('p',reason+' '+trialLabel(row.suite)+(seeds.length>1?'s ':' ')+seeds.join(', ')+'.'))
+  }
+  const budget=meta.budget*(row.passes||1)
+  if(unstarted>0) box.append(el('p','The runner started '+(row.planned-unstarted)+' of '+row.planned+
+    ' calls. Those calls used up the '+budget+' s total. Each call had up to '+meta.timeout+' s.'))
+  else if(row.timeouts || row.status==='timeout')
+    box.append(el('p',row.planned ? 'Each call gets up to '+meta.timeout+' s.'+
+      (row.suite==='spatial'?'':' The total limit is '+budget+' s.') : 'The warm-up exceeded its time limit.'))
+  return box
+}
+function ratio({a,b,parts}) {
+  // Ratios require comparable measurements for every type and size.
+  if(parts && parts.some(p=>ratio(p)==null)) return null
+  if (a?.status!=='ok'||b?.status!=='ok'||a.planned!==b.planned||a.repeats!==b.repeats||a.passes!==b.passes||
+      !(a.median_s>0 && b.median_s>0)) return null
+  return a.median_s/b.median_s
+}
+const value = {
+  name:i=>i.name,
+  done:i=>i.a?.planned ? i.a.completed/i.a.planned : Number(i.a?.status==='ok'),
+  efficiency:i=>i.a?.efficiency,
+  time:i=>visibleTime(i.a), newTime:i=>visibleTime(i.b), ratio
+}
+function order(a,b) {
+  const priority=rowPriority(a)-rowPriority(b)
+  if(priority) return priority
+  const x=value[sort](a), y=value[sort](b)
+  if(x==null || y==null) return Number(x==null)-Number(y==null)
+  const diff=sort==='name'? x.localeCompare(y):x-y
+  return (desc?-diff:diff) || a.name.localeCompare(b.name) || a.row.input.localeCompare(b.row.input)
+}
+function heading(id,title) {
+  const th=el('th')
+  th.scope='col'
+  const active=sort===id
+  if(active) th.setAttribute('aria-sort',desc?'descending':'ascending')
+  const button=el('button',title+(active?(desc?' ↓':' ↑'):' ↕'))
+  button.setAttribute('aria-label','Sort by '+title)
+  button.onclick=()=>{
+    desc=active && !desc
+    sort=id
+    render()
+    $('thead th[aria-sort] button').focus({preventScroll:true})
+  }
+  th.append(button)
+  return th
+}
+function timing(r,meta) {
+  const time=visibleTime(r)
+  const td=time==null && failed(r) ? el('td','Error','limit') :
+    time==null && timedOut(r) ? el('td','Timed out','limit') : el('td',fmt(time),'result')
+  if(r?.count && r.timed<r.count) {
+    const units=n=>r.unit+(n===1?'':'s')
+    td.append(el('small',r.timed+' of '+r.count+' '+units(r.count)+' used'))
+  }
+  if(r?.repeats) td.title=r.repeats+' batches of '+number(r.loops)+' calls'
+  if(trial) {
+    if(r?.status==='ok') {
+      if(r.planned) td.append(el('small',r.completed+' / '+r.planned+(r.no_majority?' · No majority in '+r.no_majority:'')))
+      if(r.suite==='spatial') td.append(el('small','Efficiency '+efficiencyText(r)))
+    } else td.append(status(r,meta))
+  }
+  return td
+}
+function profileSummary(parts) {
+  const types=unique(parts.map(i=>inputs[i.row.input]||i.row.input))
+  if(types.length===1) return el('small',types[0])
+  const details=el('details')
+  details.append(el('summary',types.length+' profile types'))
+  for(const type of types) details.append(el('div',type))
+  return details
+}
+// Group exclusions by profile and candidate count so even a large selection stays readable.
+function exclusions(result, run) {
+  const rows=result.problems
+  const details=el('details',null,'exclusions')
+  details.append(el('summary',run+'Excluded from the median ('+rows.length+')'))
+  for(const kind of unique(rows.map(r=>r.input))) {
+    details.append(el('strong',inputs[kind] || kind))
+    const sizes=rows.filter(r=>r.input===kind).map(r=>r.size.split('x'))
+    for(const c of unique(sizes.map(([c])=>c)).sort(byNumber)) {
+      const counts=sizes.filter(([n])=>n===c).map(([,v])=>v).sort(byNumber)
+      const size=counts[0] ? number(c)+' candidates · '+counts.map(number).join(' / ')+' voters' :
+        number(c)+' grades per reviewer'
+      details.append(el('div',size))
+    }
+  }
+  return details
+}
+
+function spatialDetails() {
+  const experiments=trial?[base.meta.spatial,trial.meta.spatial]:[base.meta.spatial]
+  const settings=experiments.find(Boolean)
+  const count=settings.elections, n=settings.cw_counts[input.value]
+  const ballot=input.value==='Top 3' ?
+    'Each voter ranks three candidates above the two omitted candidates, who tie with each other.' :
+    'Each voter ranks all five candidates.'
+  $('#description').textContent=number(count)+' polarized elections with 5 candidates and 101 voters. '+ballot+' '+
+    (trial?'':number(n)+' had a Condorcet winner. ')+
+    'Efficiency is the share of elections with a Condorcet winner in which the method elected that candidate alone.'
+  $('#experiment summary').textContent=(trial?'Time for both ballot versions':'Full experiment with both ballot versions · '+fmt(settings.elapsed_s))+' · Show step timings'
+  const details=$('#experiment div')
+  details.replaceChildren(el('p','The experiment generates the positions once. It converts them to utilities, then to rankings. Each step below shows total time across the experiment. The table shows the median time per method call.'))
+  for(const [i,run] of experiments.entries()){
+    if(!run) continue
+    if(trial) details.append(el('strong',(i===0?'First run':'Second run')+' · '+fmt(run.elapsed_s)))
+    const times=el('dl')
+    for(const [key,label] of Object.entries({
+      generation:'Generate spatial elections', utilities:'Compute quadratic utilities (UtilityProfile)',
+      rankings:'Convert utilities to rankings (ProfileWithTies)', truncation:'Keep the top three on each ballot',
+      condorcet:'Find Condorcet winners for both versions', methods:'Run the ten methods on both versions'
+    })) times.append(el('dt',label),el('dd',fmt(run.stages_s[key])))
+    details.append(times)
+  }
+  details.append(el('p','The full time also includes running the timers, tracking the outcomes and computing efficiencies.'))
+}
+function efficiencyText(r) {
+  return r?.efficiency==null?'—':(100*r.efficiency).toFixed(1)+'%'
+}
+
+function render(target=0) {
+  const scope=current(), panels=isPanel(group), spatial=group==='spatial'
+  $('#experiment').hidden=!spatial
+  if(spatial) spatialDetails()
+  if(panels) {
+    const assignment=width.value ? number(500/Number(width.value))+' reviewers each grade '+width.value+' candidates.' :
+      'Reviewers grade 5, 25 or 100 candidates each.'
+    const settings=scope.find(i=>i.a)?base.meta:trial.meta
+    const conditions=' A reviewer contributes pairwise comparisons only between candidates they graded. Grade 0 counts as a grade.'
+    const timing=group==='panels'?
+      ' The simulation generates the grades and builds both profiles before timing each rule. The timer covers scoring and choosing ten candidates.' :
+      ' Each time is the median of '+settings.samples+' panels timed '+scope[0].row.passes+' times each. Some tasks include others, so don’t add the times.'+
+      (width.value && width.value!=='25'?' Select 25 grades per reviewer for the full trial.':'')
+    $('#description').textContent=assignment+' Each of the 100 candidates receives five grades from 0 to 4.'+timing+conditions
+  }
+  const allTypes=!input.value && !$('#kindLabel').hidden
+  const allSizes=panels ? !width.value : !spatial && (!candidates.value || !voters.value)
+  const overall=allSizes || allTypes
+  const term=search.value.trim().toLowerCase()
+  const inSize=spatial ? scope : scope.filter(i=>panels ? (!width.value || width.value===i.c) :
+    ((!candidates.value || i.c===candidates.value) && (!voters.value || i.v===voters.value)))
+  const selected=inSize.filter(i=>!input.value || input.value===i.row.input)
+  const untested=$('#excluded')
+  untested.hidden=true
+  if(['voting','multiwinner'].includes(group) && input.value && !trial && base.meta.suites?.includes('methods')){
+    const present=new Set(selected.map(i=>i.row.method))
+    const omitted=unique(inSize.filter(i=>!present.has(i.row.method)).map(i=>i.name)).sort()
+    if(omitted.length){
+      untested.hidden=false
+      $('#excluded summary').textContent=omitted.length+' methods measured on other profile types only'
+      $('#excluded p').textContent=omitted.join(' · ')
+    }
+  }
+  let list=selected
+  $('#overall').hidden=!overall
+  if(overall) {
+    const n=unique(inSize.map(i=>i.row.size)).length
+    const scopeLabel=allSizes ? n+' size'+(n===1?'':'s') : 'supported profile types'
+    const weight=allTypes ? 'Each eligible profile type counts once'+(allSizes?' per size.':'.') : 'Each eligible size counts once.'
+    $('#overall').textContent='Overall median across '+scopeLabel+'. '+weight+' The median excludes every case that hit a time limit.'
+    const unit=allTypes ? (allSizes?'case':'profile type') : 'size'
+    list=combineCases(list,unit)
+  }
+  // Search for methods after aggregation so a search never changes their time.
+  if(term) list=list.filter(i=>(i.name+' '+(i.row.method||i.row.name)).toLowerCase().includes(term) ||
+    (i.parts||[i]).some(p=>p.row.input.toLowerCase().includes(term)))
+  const timeouts=list.filter(timeoutRow)
+  $('#timeoutCount').textContent=number(timeouts.length)
+  if(timeoutsOnly.checked) list=timeouts
+  const method=scope[0].row.suite==='methods'||group==='panels'||spatial
+  const cols=[['name',method?'Method':group==='generators'?'Generator':'Operation']]
+  if(trial) cols.push(['time','First run'],['newTime','Second run'],['ratio','Speedup'])
+  else {
+    cols.push(['done',group==='panels'?'Panels completed':group==='simulation'?'Calls completed':scope[0].row.planned?'Completed':'Status'])
+    if(spatial) cols.push(['efficiency','Condorcet efficiency'])
+    cols.push(['time',overall?'Overall median':'Median time'])
+  }
+  if(!cols.some(([id])=>id===sort)){sort='name';desc=false}
+  list.sort(order)
+  const header=el('tr')
+  for(const [id,label] of cols) header.append(heading(id,label))
+  $('thead').replaceChildren(header)
+  page=target
+  const start=page*pageSize
+  const body=$('tbody')
+  body.replaceChildren()
+  for(const i of list.slice(start,start+pageSize)) {
+    const tr=el('tr'), name=el('th',i.name)
+    if(timeoutRow(i)) tr.className='timeout'
+    else if(failed(i.a) || failed(i.b)) tr.className='failed'
+    name.scope='row'
+    if(i.row.method) name.title=i.row.method
+    if(group==='panels') name.append(el('small',panelRules.get(i.row.name)))
+    if(group==='simulation') name.append(el('small',simulationSteps.get(i.row.name)))
+    if(group==='pwt' && i.row.name==='margin_matrix')
+      name.append(el('small','Time per request on the same profile. The benchmark repeats the request to measure the cost of accessing the matrix again.'))
+    if(allTypes) name.append(profileSummary(i.parts))
+    if(i.a?.problems?.length) name.append(exclusions(i.a,trial?'First run · ':''))
+    if(i.b?.problems?.length) name.append(exclusions(i.b,'Second run · '))
+
+    tr.append(name)
+    if(trial) {
+      const speed=ratio(i)
+      const gain=el('td',speed==null?'—':Number(speed.toPrecision(3))+'×')
+      if(speed==null) gain.title='Each profile type and size needs two complete results with matching sample or batch counts.'
+      tr.append(timing(i.a,base.meta),timing(i.b,trial.meta),gain)
+    } else {
+      const info=el('td',null,'status')
+      info.append(status(i.a,base.meta))
+      tr.append(info)
+      if(spatial) {
+        const efficiency=el('td',efficiencyText(i.a))
+        if(i.a.efficiency!=null) efficiency.append(el('small',number(i.a.wins)+' / '+number(i.a.cw_count)))
+        tr.append(efficiency)
+      }
+      tr.append(timing(i.a,base.meta))
+    }
+    body.append(tr)
+  }
+  $('#count').textContent=number(list.length)+(list.length===1?' result':' results')
+  $('#empty').hidden=!!list.length
+  $('#empty').textContent=timeoutsOnly.checked?'No timeouts match these filters.':
+    'No results for these filters.'+(untested.hidden?'':' Try All profile types.')
+  $('#pages').hidden=list.length<=pageSize
+  $('#range').textContent=number(start+1)+'–'+number(Math.min(start+pageSize,list.length))+' of '+number(list.length)
+  $('#prev').disabled=page===0
+  $('#next').disabled=start+pageSize>=list.length
+  $('.scroll').scrollTop=0
+}
+
+function validRow(r, meta) {
+  if (!Object.hasOwn(categories,section(r)) || typeof r.name!=='string' ||
+      typeof r.input!=='string' || typeof r.size!=='string') return false
+  const sizePattern=isPanel(r.suite) ? /^[1-9]\d*$/ : /^[1-9]\d*x[1-9]\d*$/
+  if(!sizePattern.test(r.size)) return false
+  const timed=r.median_s!==null
+  if(timed && !(Number.isFinite(r.median_s) && r.median_s>=0)) return false
+  if(r.suite==='operations'||r.suite==='generators') {
+    if(!timed) return r.status==='timeout' || r.status==='error'
+    return r.status==='ok' && Number.isInteger(r.loops) && r.loops>0 &&
+      Number.isInteger(r.repeats) && r.repeats>0
+  }
+  if(r.suite==='methods') {
+    if(!groups.Methods.includes(r.group) || !Object.hasOwn(inputs,r.input) || typeof r.method!=='string') return false
+  } else if(r.suite==='simulation') {
+    if(!Number.isInteger(r.passes)||r.passes<1) return false
+  } else if(r.suite==='spatial') {
+    const run=meta.spatial
+    if(!run || !['Complete rankings','Top 3'].includes(r.input) || r.size!=='5x101' ||
+       !Number.isInteger(run.elections)||run.elections<1 || !(run.elapsed_s>=0) ||
+       !['generation','utilities','rankings','truncation','condorcet','methods'].every(k=>Number.isFinite(run.stages_s?.[k]) && run.stages_s[k]>=0) ||
+       r.cw_count!==run.cw_counts?.[r.input] || !Number.isInteger(r.cw_count) ||
+       r.cw_count<0 || r.cw_count>r.planned || !Number.isInteger(r.wins) || r.wins<0 || r.wins>Math.min(r.cw_count,r.completed) ||
+       r.efficiency!==(r.status==='ok' && r.cw_count ? r.wins/r.cw_count : null)) return false
+  } else if(r.suite!=='panels') return false
+  const counts=[r.completed,r.planned,r.timeouts,r.errors,r.declined,r.empty,r.no_majority??0]
+  if(counts.some(n=>!Number.isInteger(n)||n<0)) return false
+  if(r.no_majority && (r.method!=='other_methods.absolute_majority'||r.no_majority>r.completed)) return false
+  const planned=r.suite==='spatial'?meta.spatial.elections:meta.samples*(r.suite==='simulation'?r.passes:1)
+  if(r.empty>r.errors || r.planned!==planned || r.completed+r.declined+r.timeouts+r.errors>r.planned) return false
+  if(r.seeds && Object.values(r.seeds).some(v=>!Array.isArray(v)||!v.every(Number.isInteger))) return false
+  if(!timed) return !r.completed && ['declined','timeout','error'].includes(r.status)
+  return r.completed>0 && r.status===(r.completed===r.planned?'ok':'partial')
+}
+function readRun(text) {
+  const data=JSON.parse(text)
+  const m=data?.meta
+  if(m?.protocol!==baseline.meta.protocol || !Array.isArray(data.rows) || !data.rows.length ||
+     typeof m.label!=='string' || typeof m.timestamp!=='string' || !Number.isInteger(m.seed) ||
+     !Number.isInteger(m.samples) || m.samples<1 || !Number.isInteger(m.repeats) || m.repeats<1 ||
+     !Array.isArray(m.suites)) throw Error()
+  const seen=new Set()
+  for(const r of data.rows) {
+    if(!validRow(r,m) || seen.has(key(r))) throw Error()
+    seen.add(key(r))
+  }
+  const run=forReport(data)
+  if(!run.rows.length) throw Error()
+  return run
+}
+function loadRun(text, compare, filename) {
+  let data
+  try {data=readRun(text)}
+  catch {$('#warning').textContent='Choose a JSON file from the current benchmark runner or a copy downloaded from this page.';return}
+  if(compare) {
+    const keys=new Set(base.rows.map(key))
+    if(data.meta.seed!==base.meta.seed || !data.rows.some(r=>keys.has(key(r)))) {
+      $('#warning').textContent='This run needs the same seed and at least one matching benchmark, input and size.'
+      return
+    }
+    trial=data
+    secondFile=filename
+  } else {
+    base=data
+    firstFile=filename
+    trial=null
+  }
+  $('#warning').textContent=''
+  updateData()
+}
+function pick(compare) {
+  const file=$('#file')
+  file.value=''
+  file.onchange=async()=>{
+    if(!file.files.length) return
+    let text
+    try {text=await file.files[0].text()}
+    catch {$('#warning').textContent='The selected file could not be read.';return}
+    loadRun(text,compare,file.files[0].name)
+  }
+  file.click()
+}
+$('#open').onclick=()=>pick(false)
+$('#compare').onclick=()=>pick(true)
+$('#clear').onclick=()=>{trial=null;$('#warning').textContent='';updateData()}
+$('#reset').onclick=()=>{base=published;trial=null;$('#warning').textContent='';updateData()}
+$('#download').onclick=()=>{
+  const link=el('a')
+  link.download='pref_voting-'+base.meta.timestamp.split(' ')[0]+'-copy.json'
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(base)],{type:'application/json'}))
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+$('#category').onchange=e=>choose(e.target.value)
+matched.onchange=buildNav
+for(const node of [input, candidates, voters, width]) node.onchange=()=>{
+  if(node===candidates) setVoters()
+  render()
+}
+search.oninput=()=>render()
+timeoutsOnly.onchange=()=>render()
+$('#prev').onclick=()=>render(page-1)
+$('#next').onclick=()=>render(page+1)
+updateData()
+function openSection() {
+  const k=location.hash.slice(1)
+  if(k && current().length && items.some(i=>i.group===k && (!matched.checked || (i.a && i.b)))) choose(k)
+}
+openSection()
+window.addEventListener('hashchange',openSection)
+</script>
+</body>
+</html>
