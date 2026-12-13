@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+None
+
+## [1.19.0] - 2026-12-13
+
+> This release includes one **⚠ breaking** change to input validation in `ProfileWithTies`.
+
+### Added
+
+- An interactive performance report in the documentation covers voting methods, profile operations, generators, Shortlisting, and polarized spatial elections. Filter by profile type, number of candidates, or number of voters, sort by median time, and see which cases timed out.
+- Run `python3 benchmarks/update_benchmarks.py` from the repository root to refresh the benchmark results. The script saves the previous and new results as JSON files and creates a local HTML report for comparing them. See the [benchmark guide](benchmarks/README.md).
+- The `ProfileWithTies` documentation now shows how switching between strict and extended strict preference affects `support()` when a voter leaves a candidate unranked.
+
+### Changed
+
+- `ProfileWithTies` computes pairwise support more efficiently when voters rank only a few candidates. Strict preference remains the default and checks only pairs of ranked candidates. Extended strict preference checks each ranked candidate against every candidate in the profile. For a ballot ranking 5 of 100 candidates, this reduces the number of preference checks from 10,000 to 25 in strict mode and from 10,000 to 500 in extended mode.
+- **⚠ breaking** `ProfileWithTies` now raises `ValueError` when `rankings` and `rcounts` have different lengths, even when Python runs with `-O`. Code that catches `AssertionError` for this mismatch should catch `ValueError` instead.
+
+### Fixed
+
+- `ProfileWithTies` now accepts rankings supplied as subclasses of `dict`, such as `collections.OrderedDict`.
+
 ## [1.18.2] - 2026-07-04
 
 ### Added

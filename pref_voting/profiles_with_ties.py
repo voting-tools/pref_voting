@@ -61,41 +61,90 @@ def same_ranking_extended_strict_pref(ranking1, ranking2, candidates):
 
 
 class ProfileWithTies(object):
-    """An anonymous profile of (truncated) strict weak orders of :math:`n` candidates.
+    """An anonymous profile of (possibly truncated) strict weak orders on :math:`n` candidates.
 
-    :param rankings: List of rankings in the profile, where a ranking is either a :class:`Ranking` object or a dictionary.
-    :type rankings: list[dict[int or str: int]] or list[Ranking]
-    :param rcounts: List of the number of voters associated with each ranking.  Should be the same length as rankings.  If not provided, it is assumed that 1 voters submitted each element of ``rankings``.
+    Each voter may rank any subset of the candidates and may rank two or more
+    candidates at the same rank.
+
+    By default, the profile uses strict preference. A voter strictly prefers
+    candidate A to candidate B if the voter ranks both candidates and ranks
+    A above B.
+
+    Calling :meth:`use_extended_strict_preference` changes the profile to use
+    extended strict preference, under which a voter also strictly prefers
+    every ranked candidate to every unranked candidate. Calling
+    :meth:`use_strict_preference` restores the default.
+
+    :param rankings: List of rankings in the profile. Each ranking is either
+        a :class:`Ranking` object or a dictionary mapping candidates to their
+        ranks. Smaller numbers represent higher ranks. Candidates assigned
+        the same rank are tied.
+    :type rankings: list[Ranking | dict[int | str, int]]
+    :param rcounts: List specifying the number of voters who submitted each
+        ranking in ``rankings``. Must have the same length as ``rankings``.
+        If not provided, each ranking is assumed to have been submitted by
+        one voter.
     :type rcounts: list[int], optional
-    :param candidates: List of candidates in the profile.  If not provided, this is the list that is ranked by at least on voter.
+    :param candidates: List of candidates in the profile. This list may
+        include candidates who are not ranked by any voter. If not provided,
+        the candidates are those ranked by at least one voter.
     :type candidates: list[int] or list[str], optional
-    :param cmap: Dictionary mapping candidates (integers) to candidate names (strings).  If not provided, each candidate name is mapped to itself.
-    :type cmap: dict[int: str], optional
+    :param cmap: Dictionary mapping candidates to their display names.
+        If not provided, each candidate is mapped to its string representation.
+    :type cmap: dict[int | str, str], optional
 
     :Example:
 
-    The following code creates a profile in which
-    2 voters submitted the ranking 0 ranked first, 1 ranked second, and 2 ranked third; 3 voters submitted the ranking 1 and 2 are tied for first place and 0 is ranked second; and 1 voter submitted the ranking in which 2 is ranked first and 0 is ranked second:
+    The following code creates a profile with three candidates and six voters.
+
+    * Two voters rank 0 first, 1 second, and 2 third.
+    * Three voters rank 1 and 2 jointly first and 0 second.
+    * One voter ranks 2 first and 0 second, leaving 1 unranked.
 
     .. code-block:: python
 
-            prof = ProfileWithTies([{0: 1, 1: 2, 2: 3}, {1:1, 2:1, 0:2}, {2:1, 0:2}], [2, 3, 1])
+        prof = ProfileWithTies(
+            [
+                {0: 1, 1: 2, 2: 3},
+                {1: 1, 2: 1, 0: 2},
+                {2: 1, 0: 2}
+            ],
+            rcounts=[2, 3, 1]
+        )
+
+    Under strict preference, no voter strictly prefers 2 to 1. Under
+    extended strict preference, the voter who submits the third ranking
+    strictly prefers 2 to 1 because 2 is ranked and 1 is unranked.
+
+    .. code-block:: python
+
+        prof.support(2, 1)  # 0
+
+        prof.use_extended_strict_preference()
+        prof.support(2, 1)  # 1
+
+        prof.use_strict_preference()
+        prof.support(2, 1)  # 0
     """
 
     def __init__(self, rankings, rcounts=None, candidates=None, cmap=None):
-        """constructor method"""
+        """Store the rankings and voter counts.
 
-        assert rcounts is None or len(rankings) == len(rcounts), (
-            "The number of rankings much be the same as the number of rcounts"
-        )
+        Each entry in rcounts gives the number of voters with that ranking.
+        If candidates is supplied, it fixes the candidate set for the profile.
+        Otherwise the profile includes every candidate ranked by at least one voter.
+        """
 
-        get_cands = lambda r: list(r.keys()) if type(r) == dict else r.cands
-        self.candidates = (
-            sorted(candidates)
-            if candidates is not None
-            else sorted(list(set([c for r in rankings for c in get_cands(r)])))
-        )
-        """The candidates in the profile. """
+        if rcounts is not None and len(rankings) != len(rcounts):
+            raise ValueError("rankings and rcounts must have the same length.")
+
+        if candidates is None:
+            candidates = set()
+            for r in rankings:
+                candidates.update(r.keys() if isinstance(r, dict) else r.cands)
+
+        self.candidates = sorted(candidates)
+        """The candidates in the profile."""
 
         self.num_cands = len(self.candidates)
         """The number of candidates in the profile."""
@@ -104,9 +153,7 @@ class ProfileWithTies(object):
         """The candidate map is a dictionary associating a candidate with the name used when displaying a candidate."""
 
         self._rankings = [
-            Ranking(r, cmap=self.cmap)
-            if type(r) == dict
-            else Ranking(r.rmap, cmap=self.cmap)
+            Ranking(r if isinstance(r, dict) else r.rmap, cmap=self.cmap)
             for r in rankings
         ]
         """The list of rankings in the Profile (each ranking is a :class:`Ranking` object).
@@ -127,57 +174,64 @@ class ProfileWithTies(object):
         self.num_voters = np.sum(self.rcounts)
         """The number of voters in the profile. """
 
-        self.using_extended_strict_preference = False
-        """A flag indicating whether the profile is using extended strict preferences when calculating supports, margins, etc."""
+        # Use strict preference by default.  Note that the supports are stored
+        # in self._supports so that we do not have to recompute every time we call
+        # self.support(a, b) or self.margin(a, b)
 
-        # memoize the supports
-        self._supports = {
-            c1: {
-                c2: sum(
-                    n
-                    for r, n in zip(self._rankings, self.rcounts)
-                    if r.strict_pref(c1, c2)
-                )
-                for c2 in self.candidates
-            }
-            for c1 in self.candidates
-        }
-
-    def use_extended_strict_preference(self):
-        """
-        Redefine the supports so that *extended strict preferences* are used. Using extended strict preference may change the margins between candidates.
-        """
-
-        self.using_extended_strict_preference = True
-        self._supports = {
-            c1: {
-                c2: sum(
-                    n
-                    for r, n in zip(self._rankings, self.rcounts)
-                    if r.extended_strict_pref(c1, c2)
-                )
-                for c2 in self.candidates
-            }
-            for c1 in self.candidates
-        }
+        # Also sets a flag: self.using_extended_strict_preference to False.
+        # This indicates whether the profile is using extended strict preferences when calculating supports, margins, etc.
+        self.use_strict_preference()
 
     def use_strict_preference(self):
-        """
-        Redefine the supports so that strict preferences are used. Using strict preference may change the margins between candidates.
+        """Recompute pairwise support using strict preferences (the default).
+
+        A voter counts toward support(c1, c2) if the voter ranks both
+        candidates and ranks c1 above c2. Ties contribute nothing.
         """
 
-        self.using_extended_strict_preference = False
-        self._supports = {
-            c1: {
-                c2: sum(
-                    n
-                    for r, n in zip(self._rankings, self.rcounts)
-                    if r.strict_pref(c1, c2)
-                )
-                for c2 in self.candidates
-            }
-            for c1 in self.candidates
+        # Start the support count for each ordered pair at zero.
+        pairwise_support_counts = {
+            c: dict.fromkeys(self.candidates, 0) for c in self.candidates
         }
+        candidates = set(self.candidates)
+
+        for r, count in zip(self._rankings, self.rcounts):
+            # Candidates in this profile who are ranked on this ballot.
+            ranked = candidates.intersection(r.cands)
+
+            # Both c1 and c2 must be ranked.
+            for c1 in ranked:
+                for c2 in ranked:
+                    if r.strict_pref(c1, c2):
+                        pairwise_support_counts[c1][c2] += count
+
+        self._supports = pairwise_support_counts
+        self.using_extended_strict_preference = False
+
+    def use_extended_strict_preference(self):
+        """Recompute pairwise support using extended strict preferences.
+
+        A voter counts toward support(c1, c2) if the voter ranks c1 above c2
+        or ranks c1 and does not rank c2. Ties contribute nothing.
+        """
+        # Start the support count for each ordered pair at zero.
+        pairwise_support_counts = {
+            c: dict.fromkeys(self.candidates, 0) for c in self.candidates
+        }
+        candidates = set(self.candidates)
+
+        for r, count in zip(self._rankings, self.rcounts):
+            # Candidates in this profile who are ranked on this ballot.
+            ranked = candidates.intersection(r.cands)
+
+            # c1 must be ranked, but c2 may be unranked.
+            for c1 in ranked:
+                for c2 in candidates:
+                    if r.extended_strict_pref(c1, c2):
+                        pairwise_support_counts[c1][c2] += count
+
+        self._supports = pairwise_support_counts
+        self.using_extended_strict_preference = True
 
     @property
     def rankings(self):
