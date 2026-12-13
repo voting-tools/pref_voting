@@ -326,47 +326,56 @@ class Profile(object):
 
         return _margin(self._tally, c1, c2) == 0
 
-    def strength_matrix(self, curr_cands=None, strength_function=None):
+    def _get_margin_matrix(self, candidates):
+        """Return the margin matrix with rows and columns in the order of candidates."""
+
+        # Preserve the empty array returned by strength_matrix(curr_cands=[]).
+        if not candidates:
+            return np.array([])
+
+        # In a Profile, candidate numbers are the row and column indices
+        # of the support matrix.
+        support_matrix = self._tally
+
+        if candidates != self.candidates:
+            # Select the requested candidates before computing their margins.
+            support_matrix = self._tally[np.ix_(candidates, candidates)]
+
+        # Subtract support for c2 over c1 from support for c1 over c2.
+        return support_matrix - support_matrix.T
+
+    @property
+    def margin_matrix(self):
+        """Return the margin matrix as a NumPy array.
+
+        Entry [i, j] is the margin of candidate i over candidate j.
         """
-        Return the strength matrix of the profile.  The strength matrix is a matrix where the entry in row :math:`i` and column :math:`j` is the number of voters that rank the candidate with index :math:`i` over the candidate with index :math:`j`.  If ``curr_cands`` is provided, then the strength matrix is restricted to the candidates in ``curr_cands``.  If ``strength_function`` is provided, then the strength matrix is computed using the strength function."""
+        return self._get_margin_matrix(self.candidates)
 
-        if curr_cands is not None:
-            cindices = [cidx for cidx, _ in enumerate(curr_cands)]
-            cindex_to_cand = lambda cidx: curr_cands[cidx]
-            cand_to_cindex = lambda c: cindices[curr_cands.index(c)]
-            strength_function = (
-                self.margin if strength_function is None else strength_function
-            )
-            strength_matrix = np.array(
-                [
-                    [
-                        strength_function(cindex_to_cand(a_idx), cindex_to_cand(b_idx))
-                        for b_idx in cindices
-                    ]
-                    for a_idx in cindices
-                ]
-            )
-        else:
-            cindices = self.cindices
-            cindex_to_cand = self.cindex_to_cand
+    def strength_matrix(self, curr_cands=None, strength_function=None):
+        """Return the strength matrix and a function mapping candidates to indices.
+
+        Rows and columns follow the order of curr_cands, or self.candidates
+        if curr_cands is omitted. The entry for c1 and c2 is their margin
+        unless a different strength_function is supplied.
+        """
+
+        if curr_cands is None:
+            candidates = self.candidates
             cand_to_cindex = self.cand_to_cindex
-            strength_matrix = (
-                np.array(self.margin_matrix)
-                if strength_function is None
-                else np.array(
-                    [
-                        [
-                            strength_function(
-                                cindex_to_cand(a_idx), cindex_to_cand(b_idx)
-                            )
-                            for b_idx in cindices
-                        ]
-                        for a_idx in cindices
-                    ]
-                )
+        else:
+            candidates = list(curr_cands)
+            # Indices in the returned matrix follow the requested order.
+            cand_to_cindex = candidates.index
+
+        if strength_function is None:
+            matrix = self._get_margin_matrix(candidates)
+        else:
+            matrix = np.array(
+                [[strength_function(c1, c2) for c2 in candidates] for c1 in candidates]
             )
 
-        return strength_matrix, cand_to_cindex
+        return matrix, cand_to_cindex
 
     def cycles(self):
         """Return a list of the cycles in the profile."""
@@ -542,14 +551,6 @@ class Profile(object):
         """Returns the majority graph of the profile.  See :class:`.MarginGraph`."""
 
         return MajorityGraph.from_profile(self)
-
-    @property
-    def margin_matrix(self):
-        """Returns the margin matrix of the profile: A matrix where the :math:`i, j` entry is the margin of candidate :math:`i` over candidate :math:`j`."""
-
-        return [
-            [self.margin(c1, c2) for c2 in self.candidates] for c1 in self.candidates
-        ]
 
     def is_uniquely_weighted(self):
         """Returns True if the profile is uniquely weighted.

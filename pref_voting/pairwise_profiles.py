@@ -422,6 +422,61 @@ class PairwiseProfile:
         idx1, idx2 = self.cand_to_cidx[c1], self.cand_to_cidx[c2]
         return self._tally[idx1][idx2] - self._tally[idx2][idx1]
 
+    def cand_to_cindex(self, c):
+        """Return the index of candidate c in self.candidates."""
+        return self.cand_to_cidx[c]
+
+    def _get_margin_matrix(self, candidates):
+        """Return the margin matrix with rows and columns in the order of candidates."""
+
+        # Match the other profiles when no candidates are requested.
+        if not candidates:
+            return np.array([])
+
+        support_matrix = self._tally
+
+        if candidates != self.candidates:
+            # Candidate names need not be indices in the support matrix.
+            # Select the requested rows and columns in the given order.
+            indices = [self.cand_to_cindex(c) for c in candidates]
+            support_matrix = self._tally[np.ix_(indices, indices)]
+
+        # Subtract support for c2 over c1 from support for c1 over c2.
+        return support_matrix - support_matrix.T
+
+    @property
+    def margin_matrix(self):
+        """Return the margin matrix as a NumPy array in the order of self.candidates.
+
+        Entry [i, j] is the margin of self.candidates[i] over self.candidates[j].
+        """
+        return self._get_margin_matrix(self.candidates)
+
+    def strength_matrix(self, curr_cands=None, strength_function=None):
+        """Return the strength matrix and a function mapping candidates to indices.
+
+        Rows and columns follow the order of curr_cands, or self.candidates
+        if curr_cands is omitted. The entry for c1 and c2 is their margin
+        unless a different strength_function is supplied.
+        """
+
+        if curr_cands is None:
+            candidates = self.candidates
+            cand_to_cindex = self.cand_to_cindex
+        else:
+            candidates = list(curr_cands)
+            # Indices in the returned matrix follow the requested order.
+            cand_to_cindex = candidates.index
+
+        if strength_function is None:
+            matrix = self._get_margin_matrix(candidates)
+        else:
+            matrix = np.array(
+                [[strength_function(c1, c2) for c2 in candidates] for c1 in candidates]
+            )
+
+        return matrix, cand_to_cindex
+
     def majority_prefers(self, c1, c2):
         """Returns true if more voters rank `c1` over `c2` than `c2` over `c1`.
 

@@ -206,6 +206,7 @@ class ProfileWithTies(object):
                         pairwise_support_counts[c1][c2] += count
 
         self._supports = pairwise_support_counts
+        self._margin_cache = None  # The margins depend on the new support counts.
         self.using_extended_strict_preference = False
 
     def use_extended_strict_preference(self):
@@ -231,6 +232,7 @@ class ProfileWithTies(object):
                         pairwise_support_counts[c1][c2] += count
 
         self._supports = pairwise_support_counts
+        self._margin_cache = None  # The margins depend on the new support counts.
         self.using_extended_strict_preference = True
 
     @property
@@ -301,19 +303,21 @@ class ProfileWithTies(object):
 
     @property
     def margin_matrix(self):
-        """Returns the margin matrix of the profile, where the entry at row ``i`` and column ``j`` is the margin of candidate ``i`` over candidate ``j``."""
+        """Return a copy of the margin matrix in the order of self.candidates.
 
-        return np.array(
-            [
+        Entry [i, j] is the margin of self.candidates[i] over self.candidates[j].
+        """
+        # Compute the full matrix only when it is first requested.
+        if self._margin_cache is None:
+            self._margin_cache = np.array(
                 [
-                    self.margin(
-                        self.cindex_to_cand(c1_idx), self.cindex_to_cand(c2_idx)
-                    )
-                    for c2_idx in self.cindices
+                    [self.margin(c1, c2) for c2 in self.candidates]
+                    for c1 in self.candidates
                 ]
-                for c1_idx in self.cindices
-            ]
-        )
+            )
+
+        # A caller may change the returned array without changing the profile.
+        return self._margin_cache.copy()
 
     def is_tied(self, c1, c2):
         """Returns True if ``c1`` and ``c2`` are tied (i.e., the margin of ``c1`` over ``c2`` is 0)."""
@@ -355,47 +359,54 @@ class ProfileWithTies(object):
 
         return self.margin(c1, c2) > 0
 
+    def _get_margin_matrix(self, candidates):
+        """Return the margin matrix with rows and columns in the order of candidates."""
+
+        # For all candidates in the profile's order, self.margin_matrix
+        # checks self._margin_cache for us. It computes and saves the full
+        # matrix only if needed and always returns a copy.
+        if candidates == self.candidates:
+            return self.margin_matrix
+
+        # For a subset or a different order, check the cache directly.
+        # Using self.margin_matrix here would copy the entire matrix
+        # and would compute it first if it were not already cached.
+        if candidates and self._margin_cache is not None:
+            indices = [self.cand_to_cindex(c) for c in candidates]
+            # Indexing with np.ix_ copies only the requested entries, so
+            # changing the returned submatrix cannot affect the cache.
+            submatrix = self._margin_cache[np.ix_(indices, indices)]
+            return submatrix
+
+        # Compute only the requested margins without filling the cache.
+        # For 5 of 100 candidates, this takes 25 margin calls instead of 10,000.
+        return np.array(
+            [[self.margin(c1, c2) for c2 in candidates] for c1 in candidates]
+        )
+
     def strength_matrix(self, curr_cands=None, strength_function=None):
+        """Return the strength matrix and a function mapping candidates to indices.
+
+        Rows and columns follow the order of curr_cands, or self.candidates
+        if curr_cands is omitted. The entry for c1 and c2 is their margin
+        unless a different strength_function is supplied.
         """
-        Return the strength matrix of the profile.  The strength matrix is a matrix where the entry in row :math:`i` and column :math:`j` is the number of voters that rank the candidate with index :math:`i` over the candidate with index :math:`j`.  If ``curr_cands`` is provided, then the strength matrix is restricted to the candidates in ``curr_cands``.  If ``strength_function`` is provided, then the strength matrix is computed using the strength function."""
-
-        if curr_cands is not None:
-            cindices = [cidx for cidx, _ in enumerate(curr_cands)]
-            cindex_to_cand = lambda cidx: curr_cands[cidx]
-            cand_to_cindex = lambda c: cindices[curr_cands.index(c)]
-            strength_function = (
-                self.margin if strength_function is None else strength_function
-            )
-            strength_matrix = np.array(
-                [
-                    [
-                        strength_function(cindex_to_cand(a_idx), cindex_to_cand(b_idx))
-                        for b_idx in cindices
-                    ]
-                    for a_idx in cindices
-                ]
-            )
-        else:
-            cindices = self.cindices
-            cindex_to_cand = self.cindex_to_cand
+        if curr_cands is None:
+            candidates = self.candidates
             cand_to_cindex = self.cand_to_cindex
-            strength_matrix = (
-                np.array(self.margin_matrix)
-                if strength_function is None
-                else np.array(
-                    [
-                        [
-                            strength_function(
-                                cindex_to_cand(a_idx), cindex_to_cand(b_idx)
-                            )
-                            for b_idx in cindices
-                        ]
-                        for a_idx in cindices
-                    ]
-                )
+        else:
+            candidates = list(curr_cands)
+            # Indices in the returned matrix follow the requested order.
+            cand_to_cindex = candidates.index
+
+        if strength_function is None:
+            matrix = self._get_margin_matrix(candidates)
+        else:
+            matrix = np.array(
+                [[strength_function(c1, c2) for c2 in candidates] for c1 in candidates]
             )
 
-        return strength_matrix, cand_to_cindex
+        return matrix, cand_to_cindex
 
     def condorcet_winner(self, curr_cands=None):
         """Returns the Condorcet winner in the profile restricted to ``curr_cands`` if one exists, otherwise return None.
@@ -445,31 +456,44 @@ class ProfileWithTies(object):
         return sorted(weak_cw) if len(weak_cw) > 0 else None
 
     def copeland_scores(self, curr_cands=None, scores=(1, 0, -1)):
-        """The Copeland scores in the profile restricted to the candidates in ``curr_cands``.
+        """Return the Copeland score of each candidate in ``curr_cands``.
 
-        The **Copeland score** for candidate :math:`c` is calculated as follows:  :math:`c` receives ``scores[0]`` points for every candidate that  :math:`c` is majority preferred to, ``scores[1]`` points for every candidate that is tied with :math:`c`, and ``scores[2]`` points for every candidate that is majority preferred to :math:`c`. The default ``scores`` is ``(1, 0, -1)``.
+        Each candidate earns ``scores[0]`` points per win, ``scores[1]`` per tie,
+        and ``scores[2]`` per loss against the other candidates. A zero margin
+        counts as a tie, including when no voter compared the two candidates.
+        A candidate never earns points for a comparison with itself.
 
-
-        :param curr_cands: restrict attention to candidates in this list. Defaults to all candidates in the profile if not provided.
-        :type curr_cands: list[int], optional
-        :param scores: the scores used to calculate the Copeland score of a candidate :math:`c`: ``scores[0]`` is for the candidates that :math:`c` is majority preferred to; ``scores[1]`` is the number of candidates tied with :math:`c`; and ``scores[2]`` is the number of candidate majority preferred to :math:`c`.  The default value is ``scores = (1, 0, -1)``
-        :type scores: tuple[int], optional
-        :returns: a dictionary associating each candidate in ``curr_cands`` with its Copeland score.
-
+        :param curr_cands: Candidates to include. By default, include all candidates.
+        :type curr_cands: list[int] or list[str], optional
+        :param scores: Points for a win, a tie, and a loss, respectively.
+            The default ``(1, 0, -1)`` gives wins minus losses.
+            Use ``(1, 0.5, 0)`` to give half a point for each tie.
+        :type scores: tuple[float, float, float], optional
+        :returns: A dictionary mapping each included candidate to its score.
         """
 
         wscore, tscore, lscore = scores
         candidates = self.candidates if curr_cands is None else curr_cands
-        c_scores = {c: 0.0 for c in candidates}
-        for c1 in candidates:
-            for c2 in candidates:
-                if self.majority_prefers(c1, c2):
-                    c_scores[c1] += wscore
-                elif self.majority_prefers(c2, c1):
-                    c_scores[c1] += lscore
-                elif c1 != c2:
-                    c_scores[c1] += tscore
-        return c_scores
+        if len(candidates) == 0:
+            return {}
+
+        margins, _ = self.strength_matrix(curr_cands=curr_cands)
+
+        # Start with the points for a tie, then assign wins and losses.
+        points = np.full(margins.shape, tscore, dtype=float)
+        points[margins > 0] = wscore
+        points[margins < 0] = lscore
+
+        # A candidate earns no points against itself.
+        same_candidate = np.equal.outer(candidates, candidates)
+        points[same_candidate] = 0.0
+
+        # Each row contains the points earned by one candidate.
+        totals = {c: 0.0 for c in candidates}
+        for c, row in zip(candidates, points):
+            totals[c] = float(sum(row, start=totals[c]))
+
+        return totals
 
     def strict_maj_size(self):
         """Returns the strict majority of the number of voters."""
@@ -565,19 +589,16 @@ class ProfileWithTies(object):
 
         tops_scores = {cand: 0 for cand in curr_cands}
 
-        if score_type == "approval":
-            for ranking, count in zip(rankings, rcounts):
-                for cand in curr_cands:
-                    if cand in ranking.first(cs=curr_cands):
-                        tops_scores[cand] += count
+        for ranking, count in zip(rankings, rcounts):
+            # Find the top-ranked candidates among those still eligible.
+            first = ranking.first(cs=curr_cands)
+            if not first:
+                continue
 
-        elif score_type == "split":
-            for ranking, count in zip(rankings, rcounts):
-                for cand in curr_cands:
-                    if cand in ranking.first(cs=curr_cands):
-                        tops_scores[cand] += (
-                            count * 1 / len(ranking.first(cs=curr_cands))
-                        )
+            # Approval gives full credit to each tied candidate. Split divides it.
+            points = count if score_type == "approval" else count / len(first)
+            for cand in first:
+                tops_scores[cand] += points
 
         return tops_scores
 
@@ -1246,11 +1267,13 @@ The number of rankings with skipped ranks: {num_with_skipped_ranks}
 
     def __getstate__(self):
         state = self.__dict__.copy()
+        state.pop("_margin_cache", None)
         del state["cand_to_cindex"]
         del state["cindex_to_cand"]
         return state
 
     def __setstate__(self, state):
         self.__dict__.update(state)
+        self._margin_cache = None
         self.cand_to_cindex = lambda c: self._cand_to_cindex[c]
         self.cindex_to_cand = lambda i: self._cindex_to_cand[i]

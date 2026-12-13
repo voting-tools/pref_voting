@@ -521,66 +521,92 @@ class MarginGraph(MajorityGraph):
     """
 
     def __init__(self, candidates, w_edges, cmap=None):
-        """constructor method"""
+        """Store the candidates and the margin in each direction for every edge."""
 
-        super().__init__(candidates, [(e[0], e[1]) for e in w_edges], cmap=cmap)
-
-        self.margin_matrix = [[0 for c2 in self.cindices] for c1 in self.cindices]
-        """The margin matrix, where the :math:`(i, j)`-entry is the number of voters who rank candidate with index :math:`i` above the candidate with index :math:`j` minus the number of voters  who rank candidate with index :math:`j` above the candidate with index :math:`i`. """
-
+        edges = []
+        weights = []
         for c1, c2, margin in w_edges:
-            self.margin_matrix[self.cand_to_cindex(c1)][self.cand_to_cindex(c2)] = (
-                margin
-            )
-            self.margin_matrix[self.cand_to_cindex(c2)][self.cand_to_cindex(c1)] = (
-                -1 * margin
-            )
+            edges.append((c1, c2))
+            # Convert NumPy integers before negating unsigned weights.
+            if isinstance(margin, np.integer):
+                margin = int(margin)
+            weights.append(margin)
+
+        super().__init__(candidates, edges, cmap=cmap)
+
+        # Include zero for ties when choosing the type of the matrix.
+        # Some generators produce fractional margins.
+        weights_with_zero = [0] + weights
+        weight_array = np.asarray(weights_with_zero)
+
+        # When a mix of integers and floats would round a large integer,
+        # keep the original values in a NumPy array of Python objects.
+        dtype = weight_array.dtype
+        if weight_array.tolist() != weights_with_zero:
+            dtype = object
+
+        self._margin_matrix = np.zeros((self.num_cands, self.num_cands), dtype=dtype)
+        for (c1, c2), margin in zip(edges, weights):
+            i, j = self._cand_to_cindex[c1], self._cand_to_cindex[c2]
+            self._margin_matrix[i, j] = margin
+            self._margin_matrix[j, i] = -margin
 
     def margin(self, c1, c2):
-        """Returns the margin of ``c1`` over ``c2``."""
-        return self.margin_matrix[self.cand_to_cindex(c1)][self.cand_to_cindex(c2)]
+        """Return the margin of c1 over c2."""
+        # Read one entry directly. The public property copies the whole matrix.
+        # For integer and float arrays, item() returns a Python number.
+        i, j = self._cand_to_cindex[c1], self._cand_to_cindex[c2]
+        return self._margin_matrix.item(i, j)
+
+    def _get_margin_matrix(self, candidates):
+        """Return the margin matrix with rows and columns in the order of candidates."""
+
+        # Preserve the empty array returned by strength_matrix(curr_cands=[]).
+        if not candidates:
+            return np.array([])
+
+        # Return a copy so callers can change it without changing the graph.
+        if candidates == self.candidates:
+            return self._margin_matrix.copy()
+
+        # Indexing with np.ix_ copies only the requested rows and columns.
+        indices = [self.cand_to_cindex(c) for c in candidates]
+        submatrix = self._margin_matrix[np.ix_(indices, indices)]
+        return submatrix
+
+    @property
+    def margin_matrix(self):
+        """Return a copy of the margin matrix in the order of self.candidates.
+
+        Entry [i, j] is the margin of self.candidates[i] over self.candidates[j].
+        Changing the returned array leaves the graph unchanged.
+        """
+        return self._get_margin_matrix(self.candidates)
 
     def strength_matrix(self, curr_cands=None, strength_function=None):
+        """Return the strength matrix and a function mapping candidates to indices.
+
+        Rows and columns follow the order of curr_cands, or self.candidates
+        if curr_cands is omitted. The entry for c1 and c2 is their margin
+        unless a different strength_function is supplied.
         """
-        Return the strength matrix of the profile.  The strength matrix is a matrix where the entry in row :math:`i` and column :math:`j` is the number of voters that rank the candidate with index :math:`i` over the candidate with index :math:`j`.  If ``curr_cands`` is provided, then the strength matrix is restricted to the candidates in ``curr_cands``.  If ``strength_function`` is provided, then the strength matrix is computed using the strength function."""
 
-        if curr_cands is not None:
-            cindices = [cidx for cidx, _ in enumerate(curr_cands)]
-            cindex_to_cand = lambda cidx: curr_cands[cidx]
-            cand_to_cindex = lambda c: cindices[curr_cands.index(c)]
-            strength_function = (
-                self.margin if strength_function is None else strength_function
-            )
-            strength_matrix = np.array(
-                [
-                    [
-                        strength_function(cindex_to_cand(a_idx), cindex_to_cand(b_idx))
-                        for b_idx in cindices
-                    ]
-                    for a_idx in cindices
-                ]
-            )
-        else:
-            cindices = self.cindices
-            cindex_to_cand = self.cindex_to_cand
+        if curr_cands is None:
+            candidates = self.candidates
             cand_to_cindex = self.cand_to_cindex
-            strength_matrix = (
-                np.array(self.margin_matrix)
-                if strength_function is None
-                else np.array(
-                    [
-                        [
-                            strength_function(
-                                cindex_to_cand(a_idx), cindex_to_cand(b_idx)
-                            )
-                            for b_idx in cindices
-                        ]
-                        for a_idx in cindices
-                    ]
-                )
+        else:
+            candidates = list(curr_cands)
+            # Indices in the returned matrix follow the requested order.
+            cand_to_cindex = candidates.index
+
+        if strength_function is None:
+            matrix = self._get_margin_matrix(candidates)
+        else:
+            matrix = np.array(
+                [[strength_function(c1, c2) for c2 in candidates] for c1 in candidates]
             )
 
-        return strength_matrix, cand_to_cindex
+        return matrix, cand_to_cindex
 
     @property
     def edges(self):
@@ -617,12 +643,15 @@ class MarginGraph(MajorityGraph):
         return MarginGraph(new_cands, new_edges, cmap=new_cmap)
 
     def majority_prefers(self, c1, c2):
-        """Returns True if the margin of ``c1`` over ``c2`` is positive."""
-        return self.margin_matrix[self.cand_to_cindex(c1)][self.cand_to_cindex(c2)] > 0
+        """Return True if the margin of c1 over c2 is positive."""
+        # Read the stored entry directly, as in margin().
+        i, j = self._cand_to_cindex[c1], self._cand_to_cindex[c2]
+        return self._margin_matrix.item(i, j) > 0
 
     def is_tied(self, c1, c2):
-        """Returns True if the margin ``c1`` over ``c2`` is zero."""
-        return self.margin_matrix[self.cand_to_cindex(c1)][self.cand_to_cindex(c2)] == 0
+        """Return True if the margin of c1 over c2 is zero."""
+        i, j = self._cand_to_cindex[c1], self._cand_to_cindex[c2]
+        return self._margin_matrix.item(i, j) == 0
 
     def is_uniquely_weighted(self):
         """Returns True if all the margins between distinct candidates are unique and there is no 0 margin between distinct candidates."""

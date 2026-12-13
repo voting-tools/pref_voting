@@ -7,7 +7,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-None
+> This release includes **⚠ breaking** changes to the `margin_matrix` property of `Profile` and `MarginGraph`.
+
+### Added
+
+- `PairwiseProfile` now provides `margin_matrix`, `strength_matrix()`, and `cand_to_cindex()`, consistent with `Profile`, `ProfileWithTies`, and `MarginGraph`.
+
+### Changed
+
+- **⚠ breaking** `Profile.margin_matrix` and `MarginGraph.margin_matrix` now return NumPy arrays instead of lists of lists. Use `.tolist()` if a list of lists is needed.
+- **⚠ breaking** `MarginGraph.margin_matrix` is now a read-only property that returns a copy of the stored margin matrix. Modifying the returned array no longer changes the graph.
+- Improved the performance of `strength_matrix()` in `Profile`, `ProfileWithTies`, and `MarginGraph`, particularly when restricting attention to a subset of candidates using `curr_cands`. The rows and columns of the returned matrix follow the order of the candidates in `curr_cands`.
+- `ProfileWithTies` now saves the margin matrix the first time it is requested. Subsequent requests return a copy of the saved matrix. The saved matrix is discarded whenever `use_strict_preference()` or `use_extended_strict_preference()` is called.
+- Improved the performance of `ProfileWithTies.tops_scores()` by determining the highest-ranked candidates once per ranking instead of once per candidate for each ranking. This improvement applies to both approval and split scoring.
+- Improved the performance of `ProfileWithTies.copeland_scores()` for larger profiles by using the margin matrix to calculate scores. Custom scoring rules specified by the `scores` parameter are still supported.
+
+### Fixed
+
+- `MarginGraph` now correctly handles weighted edges supplied as an iterator.
+- `MarginGraph` now correctly handles margins supplied as unsigned NumPy integers when computing the margin in the opposite direction.
 
 ## [1.19.0] - 2026-12-13
 

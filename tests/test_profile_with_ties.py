@@ -1,6 +1,7 @@
+import pickle
+
 import matplotlib
 import numpy as np
-import pickle
 import pytest
 from preflibtools.instances import OrdinalInstance
 
@@ -781,3 +782,120 @@ def test_replace_rankings():
     assert new_prof.candidates == prof.candidates
     assert new_prof.num_voters == prof.num_voters
     assert new_prof == correct_new_prof
+
+
+def test_subset_before_and_after_requesting_all_margins(monkeypatch):
+    prof = ProfileWithTies([{"D": 1, "B": 2}], candidates=list("ABCD"))
+    calls = []
+    margin = prof.margin
+
+    def count_margin(c1, c2):
+        calls.append((c1, c2))
+        return margin(c1, c2)
+
+    monkeypatch.setattr(prof, "margin", count_margin)
+    expected = [[0, 1], [-1, 0]]
+    matrix, index = prof.strength_matrix(curr_cands=["D", "B"])
+    np.testing.assert_array_equal(matrix, expected)
+    assert index("D") == 0 and index("B") == 1
+    assert len(calls) == 4
+    assert prof._margin_cache is None
+
+    full = prof.margin_matrix
+    full[3, 1] = 99
+    calls.clear()
+    matrix, index = prof.strength_matrix(curr_cands=["D", "B"])
+    np.testing.assert_array_equal(matrix, expected)
+    assert index("D") == 0 and index("B") == 1
+    matrix[0, 1] = 88
+    assert prof.margin_matrix[3, 1] == 1
+    assert not calls
+
+
+def test_reordered_candidates_and_custom_strength():
+    prof = ProfileWithTies([{10: 1, 30: 2}, {30: 1, 10: 2}], [4, 1])
+    full, index = prof.strength_matrix(curr_cands=[10, 30])
+    assert index(30) == 1
+    np.testing.assert_array_equal(full, [[0, 3], [-3, 0]])
+    margins, index = prof.strength_matrix(curr_cands=[30, 10])
+    assert index(30) == 0 and index(10) == 1
+    np.testing.assert_array_equal(margins, [[0, -3], [3, 0]])
+    supports, _ = prof.strength_matrix([30, 10], strength_function=prof.support)
+    np.testing.assert_array_equal(supports, [[0, 1], [4, 0]])
+    np.testing.assert_array_equal(prof.margin_matrix, full)
+    empty, _ = prof.strength_matrix(curr_cands=[])
+    assert empty.size == 0
+
+
+def test_switching_preferences_and_recomputing_counts():
+    prof = ProfileWithTies([{0: 1, 1: 2}], [3], candidates=[0, 1, 2])
+    assert prof.margin_matrix[0, 2] == 0
+    prof.use_extended_strict_preference()
+    assert prof.margin_matrix[0, 2] == 3
+    prof.use_strict_preference()
+    assert prof.margin_matrix[0, 2] == 0
+    prof.rcounts[0] = 5
+    prof.use_strict_preference()
+    assert prof.margin_matrix[0, 1] == 5
+
+
+def test_pickle_preserves_preferences_and_rebuilds_margins():
+    prof = ProfileWithTies([{"A": 1}], candidates=["A", "B"])
+    prof.use_extended_strict_preference()
+    assert prof.margin_matrix[0, 1] == 1
+    assert "_margin_cache" not in prof.__getstate__()
+    restored = pickle.loads(pickle.dumps(prof))
+    assert restored.using_extended_strict_preference
+    assert restored._margin_cache is None
+    np.testing.assert_array_equal(restored.margin_matrix, prof.margin_matrix)
+    restored.use_strict_preference()
+    assert restored.margin_matrix[0, 1] == 0
+
+
+def test_copeland_scores_with_custom_weights():
+    # A beats B, loses to C, and ties the nine candidates nobody ranked.
+    candidates = list("ABCDEFGHIJKL")
+    prof = ProfileWithTies([{"C": 1, "A": 2, "B": 3}], candidates=candidates)
+    assert prof.copeland_scores()["A"] == 0.0
+    assert prof.copeland_scores(scores=(1, 0.5, 0))["A"] == 5.5
+    scores = prof.copeland_scores(scores=(3, 1, -2))
+    assert scores["A"] == 3 + 9 - 2
+    assert scores["C"] == 2 * 3 + 9
+    assert scores["B"] == 9 - 2 * 2
+    assert scores["D"] == 11.0
+
+
+def test_copeland_scores_with_restricted_candidates():
+    prof = ProfileWithTies([{20: 1, 10: 2, 30: 3}], candidates=range(0, 140, 10))
+    # Remove 20, and use the reverse of the profile's candidate order.
+    selected = [c for c in reversed(prof.candidates) if c != 20]
+    expected = {c: 6.0 for c in selected}
+    expected[10] = 6.5
+    expected[30] = 5.5
+    scores = prof.copeland_scores(curr_cands=selected, scores=(1, 0.5, 0))
+    assert scores == expected
+    assert list(scores) == selected
+
+    # Repeat with the full matrix already saved.
+    _ = prof.margin_matrix
+    assert prof.copeland_scores(curr_cands=selected, scores=(1, 0.5, 0)) == expected
+    assert prof.copeland_scores(curr_cands=[]) == {}
+    assert prof.copeland_scores(curr_cands=[10], scores=(3, 2, 1)) == {10: 0.0}
+
+
+def test_copeland_scores_after_switching_preferences():
+    prof = ProfileWithTies([{0: 1}], candidates=range(12))
+    assert prof.copeland_scores(scores=(1, 0.5, 0))[0] == 5.5
+    prof.use_extended_strict_preference()
+    assert prof.copeland_scores(scores=(1, 0.5, 0))[0] == 11.0
+    prof.use_strict_preference()
+    assert prof.copeland_scores(scores=(1, 0.5, 0))[0] == 5.5
+
+
+def test_copeland_scores_preserve_custom_arithmetic():
+    prof = ProfileWithTies([{}], candidates=range(12))
+    for tie_score in (0.1, 2**60):
+        expected = 0.0
+        for _ in range(11):
+            expected += tie_score
+        assert prof.copeland_scores(scores=(1, tie_score, 0))[0] == expected
