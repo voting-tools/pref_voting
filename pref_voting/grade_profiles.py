@@ -161,9 +161,66 @@ class GradeProfile(object):
         """Return the number of candidates in the profile."""
         return len(self.candidates)
 
-    def margin(self, c1, c2, use_extended=False):
+    def _get_margin_matrix(self, candidates):
+        """Return pairwise margins for the candidates in the given list."""
+        if not candidates:
+            return np.array([])
+
+        index = {c: i for i, c in enumerate(candidates)}
+        # grade_order lists the best grade first, so a smaller rank is better.
+        grade_rank = {grade: i for i, grade in enumerate(self.grade_order)}
+        supports = np.zeros((len(candidates), len(candidates)), dtype=int)
+
+        for ballot, count in zip(self._grades, self.gcounts):
+            # Compare only candidates who both received a grade on this ballot.
+            graded = [c for c in ballot.mapping if c in index]
+            if len(graded) < 2:
+                continue
+
+            indices = [index[c] for c in graded]
+            ranks = [grade_rank[ballot.mapping[c]] for c in graded]
+
+            # preferred[i, j] is true when graded[i] has a better grade
+            # than graded[j]. Ties add nothing in either direction.
+            preferred = np.less.outer(ranks, ranks)
+            supports[np.ix_(indices, indices)] += count * preferred
+
+        return supports - supports.T
+
+    @property
+    def margin_matrix(self):
+        """Return the margins in the order of self.candidates."""
+        return self._get_margin_matrix(self.candidates)
+
+    def strength_matrix(self, curr_cands=None, strength_function=None):
+        """Return the strength matrix and a function mapping candidates to indices.
+
+        Rows and columns follow curr_cands, or self.candidates if omitted.
+        By default, only voters who graded both candidates contribute.
         """
-        Return the margin of ``c1`` over ``c2``.  If ``c1`` is not assigned a grade by any voter, return None.
+        candidates = self.candidates if curr_cands is None else list(curr_cands)
+        if strength_function is None:
+            matrix = self._get_margin_matrix(candidates)
+        else:
+            matrix = np.array(
+                [[strength_function(c1, c2) for c2 in candidates] for c1 in candidates]
+            )
+
+        return matrix, candidates.index
+
+    def margin(self, c1, c2, use_extended=False):
+        """Return the margin of candidate ``c1`` over candidate ``c2``.
+
+        The margin is the number of voters who prefer ``c1`` to ``c2``
+        minus the number of voters who prefer ``c2`` to ``c1``.
+
+        By default, a voter contributes to the margin only if they grade
+        both candidates. Equal grades contribute nothing.
+
+        If ``use_extended`` is True, a voter also prefers any candidate
+        they graded to any candidate they did not grade.
+
+        A grade of zero counts as a submitted grade.
         """
         if use_extended:
             return np.sum(

@@ -9,33 +9,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 None
 
-## [1.19.1] - 2026-12-14
+## [1.19.2] - 2026-12-14
 
-> This release includes **⚠ breaking** changes to the `margin_matrix` property of `Profile` and `MarginGraph`.
+> This entry covers all changes since 1.19.0. ⚠ breaking changes affect Profile.margin_matrix, MarginGraph.margin_matrix, and the benchmark runner’s --suite options.
 
 ### Added
 
-- `PairwiseProfile` now provides `margin_matrix`, `strength_matrix()`, and `cand_to_cindex()`, consistent with `Profile`, `ProfileWithTies`, and `MarginGraph`.
+- PairwiseProfile now provides margin_matrix, strength_matrix(), and cand_to_cindex(), consistent with Profile, ProfileWithTies, and MarginGraph.
+- GradeProfile now provides margin_matrix and strength_matrix(). By default, a voter contributes to a pairwise margin only if they graded both candidates. Equal grades contribute nothing. A submitted zero counts as a grade. The matrix respects grade_order, and strength_matrix() accepts curr_cands and a custom strength_function.
+- scoring_methods.marginal_borda_scores(edata, curr_cands=None) returns a dictionary mapping each candidate to the sum of their margins against the other candidates. When you supply curr_cands, only the listed candidates receive scores and count as opponents.
+- You can now call marginal_borda_scores(gp) and minimax_scores(gp) directly on a GradeProfile to compute scores from its pairwise margins. Neither call requires conversion to a ProfileWithTies.
+- New regression tests cover ties, omitted candidates, custom grade orders, curr_cands, and switching between strict and extended strict preference.
 
 ### Changed
 
-- **⚠ breaking** `Profile.margin_matrix` and `MarginGraph.margin_matrix` now return NumPy arrays instead of lists of lists. Use `.tolist()` if a list of lists is needed.
-- **⚠ breaking** `MarginGraph.margin_matrix` is now a read-only property that returns a copy of the stored margin matrix. Modifying the returned array no longer changes the graph.
-- Improved the performance of `strength_matrix()` in `Profile`, `ProfileWithTies`, and `MarginGraph`, particularly when restricting attention to a subset of candidates using `curr_cands`. The rows and columns of the returned matrix follow the order of the candidates in `curr_cands`.
-- `ProfileWithTies` now saves the margin matrix the first time it is requested. Subsequent requests return a copy of the saved matrix. The saved matrix is discarded whenever `use_strict_preference()` or `use_extended_strict_preference()` is called.
-- Improved the performance of `ProfileWithTies.tops_scores()` by determining the highest-ranked candidates once per ranking instead of once per candidate for each ranking. This improvement applies to both approval and split scoring.
-- Improved the performance of `ProfileWithTies.copeland_scores()` for larger profiles by using the margin matrix to calculate scores. Custom scoring rules specified by the `scores` parameter are still supported.
-- `GradeProfile.avg_grade_function()` computes all candidates’ averages in one pass over the submitted grades. Each candidate’s average includes only the voters who graded that candidate.
-- `GradeProfile.median()` counts voters at each grade without expanding repeated ballots into individual votes. It respects the specified grade order and preserves the options for selecting or averaging the two middle grades.
+- ⚠ breaking Profile.margin_matrix and MarginGraph.margin_matrix now return NumPy arrays. Use .tolist() if a list of lists is needed.
+- ⚠ breaking MarginGraph.margin_matrix is now a read-only property that returns a copy of the stored margin matrix. Modifying the returned array no longer changes the graph.
+- ⚠ breaking The benchmark runner replaces --suite panels and --suite simulation with --suite sparse. Older JSON files still open in the report, which skips their two Shortlisting sections.
+- Improved the performance of strength_matrix() in Profile, ProfileWithTies, and MarginGraph, particularly when restricting attention to a subset of candidates using curr_cands. The rows and columns of the returned matrix follow the order of the candidates in curr_cands.
+- ProfileWithTies counts pairwise support by processing groups of tied candidates together. Ordinary strict preference still compares only ranked candidates. Extended strict preference also places every ranked candidate above every unranked candidate.
+- ProfileWithTies.margin_matrix builds the matrix more efficiently from stored support counts and saves it on the first request. Subsequent requests return a copy. Calling use_strict_preference() or use_extended_strict_preference() discards the saved matrix.
+- ProfileWithTies.tops_scores() identifies the highest-ranked candidates once per ranking for both approval and split scoring.
+- ProfileWithTies.copeland_scores() uses the margin matrix and NumPy to total each candidate’s points more efficiently on larger profiles. It preserves the order of addition and supports custom scores, including fractional points.
+- Ranking.to_indiff_list() groups candidates by rank in one pass and preserves their original order within each tie.
+- Grade and Utility now group tied candidates more efficiently in sorted_domain() and when converting grades or utilities to rankings.
 - Comparisons between grades and between utilities avoid repeated checks that both candidates belong to the domain.
-- `minimax()` uses `minimax_scores()` for the default margin calculation. On election data with a margin matrix, `minimax_scores()` finds each candidate’s worst loss from that candidate’s row, restricted to `curr_cands` when supplied. Custom strength functions and support-based scores remain available.
-- `swf_from_vm()` uses the ranking built so far to identify the remaining candidates more efficiently between rounds.
+- GradeProfile.avg_grade_function() computes all candidates’ averages in one pass over the submitted grades. Each candidate’s average includes only the voters who graded that candidate.
+- GradeProfile.median() counts voters at each grade without expanding repeated ballots into individual votes. It respects the specified grade order and preserves the options for selecting or averaging the two middle grades.
+- borda(edata, algorithm="marginal") now uses marginal_borda_scores() to find the winners. For a ProfileWithTies, both calls use the profile’s current preference rule.
+- minimax() uses minimax_scores() for the default margin calculation. On election data with a margin matrix, minimax_scores() finds each candidate’s worst loss from that candidate’s row, restricted to curr_cands when supplied. Custom strength functions and support-based scores remain available.
+- swf_from_vm() uses the ranking built so far to identify the remaining candidates more efficiently between rounds.
+- The Sparse profiles section times individual library operations with 100 candidates and 100 voters, each grading 5, 25, or 100 candidates. A separate warm-up profile keeps first-call timings independent of timings that reuse a saved margin matrix. See the benchmark guide (benchmarks/README.md#sparse-profiles).
 
 ### Fixed
 
-- `MarginGraph` now correctly handles weighted edges supplied as an iterator.
-- `MarginGraph` now correctly handles margins supplied as unsigned NumPy integers when computing the margin in the opposite direction.
-- `GradeProfile.has_grade(c)` now ignores ballots with zero voters. If no voter graded `c`, `avg(c)`, `sum(c)`, and `median(c)` return `None`. A submitted grade of zero still counts.
+- MarginGraph now correctly handles weighted edges supplied as an iterator.
+- MarginGraph now correctly handles margins supplied as unsigned NumPy integers when computing the margin in the opposite direction.
+- GradeProfile.has_grade(c) now ignores ballots with zero voters. If no voter graded c, avg(c), sum(c), and median(c) return None. A submitted grade of zero still counts.
+- Corrected the GradeProfile.margin() documentation. Under ordinary strict preference, the margin is zero when no voter graded both candidates. The calculation is unchanged.
 
 ## [1.19.0] - 2026-12-13
 

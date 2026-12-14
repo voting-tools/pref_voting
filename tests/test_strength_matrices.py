@@ -93,3 +93,58 @@ def test_empty_election_matrices():
 def test_graph_unsigned_weight_has_negative_reverse_margin():
     graph = MarginGraph(["A", "B"], [("A", "B", np.uint8(3))])
     assert graph.margin("B", "A") == -3
+
+
+def test_grade_profile_strength_matrix():
+    from pref_voting.grade_profiles import GradeProfile
+    from pref_voting.margin_based_methods import minimax_scores
+    from pref_voting.scoring_methods import marginal_borda_scores
+
+    # Two voters tie A and B above C. Both grade C zero and omit D.
+    gp = GradeProfile(
+        [{"A": 4, "B": 4, "C": 0}],
+        grades=[0, 1, 2, 3, 4],
+        gcounts=[2],
+        candidates=["A", "B", "C", "D"],
+    )
+
+    expected = [
+        [0, 0, 2, 0],
+        [0, 0, 2, 0],
+        [-2, -2, 0, 0],
+        [0, 0, 0, 0],
+    ]
+    np.testing.assert_array_equal(gp.margin_matrix, expected)
+    matrix, index = gp.strength_matrix()
+    np.testing.assert_array_equal(matrix, expected)
+    assert [index(c) for c in gp.candidates] == [0, 1, 2, 3]
+
+    assert marginal_borda_scores(gp) == {"A": 2, "B": 2, "C": -4, "D": 0}
+    assert minimax_scores(gp) == {"A": 0, "B": 0, "C": -2, "D": 0}
+
+    # C comes first in this list, and B no longer contributes to C's score.
+    selected = ["C", "A", "D"]
+    matrix, index = gp.strength_matrix(curr_cands=selected)
+    assert [index(c) for c in selected] == [0, 1, 2]
+    np.testing.assert_array_equal(matrix, [[0, -2, 0], [2, 0, 0], [0, 0, 0]])
+    assert marginal_borda_scores(gp, curr_cands=selected) == {"C": -2, "A": 2, "D": 0}
+
+
+def test_grade_profile_order_and_custom_strength():
+    from pref_voting.grade_profiles import GradeProfile
+
+    gp = GradeProfile(
+        [{10: "A", 30: "B"}],
+        grades=["A", "B"],
+        grade_order=["A", "B"],
+        candidates=[10, 20, 30],
+    )
+    # A is the best grade. Candidate 20 received no grade.
+    np.testing.assert_array_equal(gp.margin_matrix, [[0, 0, 1], [0, 0, 0], [-1, 0, 0]])
+
+    # Count a graded candidate over an omitted one only when explicitly requested.
+    matrix, _ = gp.strength_matrix(
+        curr_cands=[30, 20],
+        strength_function=lambda a, b: gp.margin(a, b, use_extended=True),
+    )
+    np.testing.assert_array_equal(matrix, [[0, 1], [-1, 0]])
