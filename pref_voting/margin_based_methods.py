@@ -69,8 +69,12 @@ def minimax(edata, curr_cands=None, strength_function=None):
 
     """
 
+    if strength_function is None:
+        scores = minimax_scores(edata, curr_cands=curr_cands)
+        best_score = max(scores.values())
+        return sorted(c for c, score in scores.items() if score == best_score)
+
     candidates = edata.candidates if curr_cands is None else curr_cands
-    strength_function = edata.margin if strength_function is None else strength_function
 
     scores = {
         c: max(
@@ -141,8 +145,18 @@ def minimax_scores(edata, curr_cands=None, score_method="margins"):
 
     candidates = edata.candidates if curr_cands is None else curr_cands
 
-    if len(candidates) == 1:
+    if len(candidates) <= 1:
         return {c: 0 for c in candidates}
+
+    # On election data with _get_margin_matrix, strength_matrix() returns
+    # margins by default. Other election data use the calculation below.
+    if score_method == "margins" and hasattr(edata, "_get_margin_matrix"):
+        margins, _ = edata.strength_matrix(curr_cands=curr_cands)
+
+        # A defeat by 3 appears as -3. The smallest margin in each row
+        # is the worst defeat, or zero for an undefeated candidate.
+        scores = margins.min(axis=1)
+        return dict(zip(candidates, scores.tolist()))
 
     # there are different scoring functions that can be used to measure the worse loss for each
     # candidate. These all produce the same set of winners when voters submit linear orders.

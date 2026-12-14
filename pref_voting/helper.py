@@ -103,7 +103,7 @@ def swf_from_vm(vm, tie_breaker=None):
             if len(ranked_cands) == len(cands):
                 break
 
-            ws = vm(prof, curr_cands=[c for c in cands if c not in ranked_cands])
+            ws = vm(prof, curr_cands=[c for c in cands if c not in ranking_dict])
             ranked_cands = ranked_cands + ws
 
             if tie_breaker is None:

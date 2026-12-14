@@ -182,11 +182,11 @@ class _Mapping(object):
         assert x in self.domain, f"{x} not in the domain {self.domain}"
         assert y in self.domain, f"{y} not in the domain {self.domain}"
 
-        return (
-            None
-            if (not self.has_value(x) or not self.has_value(y))
-            else self.compare_function(self.val(x), self.val(y))
-        )
+        # Both items have already passed the domain checks above.
+        # Calling val() for each item would repeat those checks.
+        if x in self.mapping and y in self.mapping:
+            return self.compare_function(self.mapping[x], self.mapping[y])
+        return None
 
     def extended_compare(self, x, y):
         """

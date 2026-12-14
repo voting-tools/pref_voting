@@ -149,9 +149,12 @@ class GradeProfile(object):
         return gs
 
     def has_grade(self, c):
-        """Return True if ``c`` is assigned a grade by at least one voter."""
+        """Return True if at least one voter assigned a grade to c."""
 
-        return any([g.has_grade(c) for g in self._grades])
+        return any(
+            count > 0 and ballot.has_grade(c)
+            for ballot, count in zip(self._grades, self.gcounts)
+        )
 
     @property
     def num_cands(self):
@@ -257,56 +260,82 @@ class GradeProfile(object):
         )
 
     def median(self, c, use_lower=True, use_average=False):
-        """Return the median of the grades of ``c``.  If ``c`` is not assigned a grade by any voter, return None."""
+        """Return the median grade of candidate ``c``, or None if ungraded.
 
-        grades_for_c = (
-            [
-                -1 * self.grade_order.index(g(c))
-                for g in self.grade_functions
-                if g.has_grade(c)
-            ]
-            if self.use_grade_order
-            else [g(c) for g in self.grade_functions if g.has_grade(c)]
-        )
+        The default is the lower middle grade. With ``use_lower=False``,
+        return the middle grade(s) in a list, or their arithmetic mean
+        if ``use_average=True``.
+        """
+        # Count votes for each grade without expanding repeated ballots.
+        counts = {}
+        for ballot, count in zip(self._grades, self.gcounts):
+            if c in ballot.mapping and count > 0:
+                grade = ballot.mapping[c]
+                counts[grade] = counts.get(grade, 0) + count
 
-        sorted_grades_for_c = sorted(grades_for_c)
-        num_grades = len(sorted_grades_for_c)
-        median_idx = num_grades // 2
-        if num_grades % 2 == 0:
-            median_grades = sorted_grades_for_c[median_idx - 1 : median_idx + 1]
+        num_grades = sum(counts.values())
+        if num_grades == 0:
+            return None
+
+        # Order only the observed grades, from worst to best.
+        if self.use_grade_order:
+            ordered_grades = sorted(
+                counts.keys(), key=self.grade_order.index, reverse=True
+            )
         else:
-            median_grades = [sorted_grades_for_c[median_idx]]
+            ordered_grades = sorted(counts.keys())
+
+        # Determine the positions of the middle grades, counting from 1.
+        # If there are 9 grades, both middle positions are 5.
+        # If there are 8 grades, the middle positions are 4 and 5.
+        lower = (num_grades + 1) // 2
+        upper = num_grades // 2 + 1
+
+        # Store the one or two middle grades.
+        middle = []
+
+        # Count the number of grades encountered as we proceed from
+        # the lowest grade to the highest grade.
+        #
+        # For example, suppose counts = {0: 2, 1: 3, 4: 3}.
+        # The ordered list of grades would be
+        #
+        #     Position   1  2  3  4  5  6  7  8
+        #     Grade      0  0  1  1  1  4  4  4
+        #
+        # After processing grade 0, seen = 2.
+        # After processing grade 1, seen = 5.
+        #
+        # Thus, grade 1 occupies positions 3 through 5, including
+        # both middle positions (4 and 5). We can determine this
+        # without constructing the ordered list of individual grades.
+        seen = 0
+
+        for grade in ordered_grades:
+            seen += counts[grade]
+
+            # The first grade whose cumulative count reaches or exceeds
+            # the lower middle position is the lower median.
+            if not middle and seen >= lower:
+                middle.append(grade)
+
+            # We have reached the upper middle position.
+            if seen >= upper:
+                # For an even number of grades, record the upper median
+                # as well, even if it is equal to the lower median.
+                # For an odd number of grades, the two positions coincide,
+                # so the median has already been recorded.
+                if upper != lower:
+                    middle.append(grade)
+
+                # Both middle positions have been accounted for.
+                break
 
         if use_lower:
-            return (
-                (
-                    self.grade_order[-1 * median_grades[0]]
-                    if self.use_grade_order
-                    else median_grades[0]
-                )
-                if self.has_grade(c)
-                else None
-            )
-        elif use_average:
-            return (
-                (
-                    np.average([self.grade_order[-1 * m] for m in median_grades])
-                    if self.use_grade_order
-                    else np.average(median_grades)
-                )
-                if self.has_grade(c)
-                else None
-            )
-        else:
-            return (
-                (
-                    [self.grade_order[-1 * m] for m in median_grades]
-                    if self.use_grade_order
-                    else median_grades
-                )
-                if self.has_grade(c)
-                else None
-            )
+            return middle[0]
+        if use_average:
+            return np.average(middle)
+        return middle
 
     def sum_grade_function(self):
         """Return the sum grade function of the profile."""
@@ -321,12 +350,25 @@ class GradeProfile(object):
         )
 
     def avg_grade_function(self):
-        """Return the average grade function of the profile."""
+        """Return the average grade function of the profile.
 
+        Each average includes only voters who graded that candidate.
+        A grade of zero counts. The function returns ``None`` for a
+        candidate who received no grades.
+        """
         assert self.can_sum_grades, "The grades in the profile cannot be summed."
 
+        totals = dict.fromkeys(self.candidates, 0)
+        num_grades = dict.fromkeys(self.candidates, 0)
+
+        # Count each grade once per voter represented by this ballot.
+        for ballot, count in zip(self._grades, self.gcounts):
+            for c, grade in ballot.mapping.items():
+                totals[c] += grade * count
+                num_grades[c] += count
+
         return _Mapping(
-            {c: self.avg(c) for c in self.candidates if self.has_grade(c)},
+            {c: totals[c] / num_grades[c] for c in self.candidates if num_grades[c]},
             domain=self.candidates,
             item_map=self.cmap,
             compare_function=self.compare_function,

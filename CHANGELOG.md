@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+None
+
+## [1.19.1] - 2026-12-14
+
 > This release includes **⚠ breaking** changes to the `margin_matrix` property of `Profile` and `MarginGraph`.
 
 ### Added
@@ -21,11 +25,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `ProfileWithTies` now saves the margin matrix the first time it is requested. Subsequent requests return a copy of the saved matrix. The saved matrix is discarded whenever `use_strict_preference()` or `use_extended_strict_preference()` is called.
 - Improved the performance of `ProfileWithTies.tops_scores()` by determining the highest-ranked candidates once per ranking instead of once per candidate for each ranking. This improvement applies to both approval and split scoring.
 - Improved the performance of `ProfileWithTies.copeland_scores()` for larger profiles by using the margin matrix to calculate scores. Custom scoring rules specified by the `scores` parameter are still supported.
+- `GradeProfile.avg_grade_function()` computes all candidates’ averages in one pass over the submitted grades. Each candidate’s average includes only the voters who graded that candidate.
+- `GradeProfile.median()` counts voters at each grade without expanding repeated ballots into individual votes. It respects the specified grade order and preserves the options for selecting or averaging the two middle grades.
+- Comparisons between grades and between utilities avoid repeated checks that both candidates belong to the domain.
+- `minimax()` uses `minimax_scores()` for the default margin calculation. On election data with a margin matrix, `minimax_scores()` finds each candidate’s worst loss from that candidate’s row, restricted to `curr_cands` when supplied. Custom strength functions and support-based scores remain available.
+- `swf_from_vm()` uses the ranking built so far to identify the remaining candidates more efficiently between rounds.
 
 ### Fixed
 
 - `MarginGraph` now correctly handles weighted edges supplied as an iterator.
 - `MarginGraph` now correctly handles margins supplied as unsigned NumPy integers when computing the margin in the opposite direction.
+- `GradeProfile.has_grade(c)` now ignores ballots with zero voters. If no voter graded `c`, `avg(c)`, `sum(c)`, and `median(c)` return `None`. A submitted grade of zero still counts.
 
 ## [1.19.0] - 2026-12-13
 
