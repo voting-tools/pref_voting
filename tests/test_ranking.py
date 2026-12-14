@@ -265,6 +265,28 @@ def test_to_indiff_list():
 @pytest.mark.parametrize(
     "rmap, expected",
     [
+        # Empty ranking
+        ({}, ()),
+        # Single candidate
+        ({"A": 5}, (("A",),)),
+        # Ranking with ties
+        ({0: 1, 1: 1, 2: 2}, ((0, 1), (2,))),
+        # Linear ranking with candidates listed out of rank order
+        ({"A": 3, "B": 1, "C": 2}, (("B",), ("C",), ("A",))),
+        # All candidates tied
+        ({"C": 1, "A": 1, "B": 1}, (("C", "A", "B"),)),
+        # Skipped ranks and multiple ties.
+        # Preserve insertion order within each indifference class.
+        ({"D": 7, "C": 2, "A": 2, "B": 7}, (("C", "A"), ("D", "B"))),
+    ],
+)
+def test_to_indiff_list_2(rmap, expected):
+    assert Ranking(rmap).to_indiff_list() == expected
+
+
+@pytest.mark.parametrize(
+    "rmap, expected",
+    [
         ({0: 1, 1: 2, 2: 3, 3: 3}, {0: 1, 1: 2}),
         ({0: 1, 1: 1, 2: 2}, {}),
         ({0: 1, 1: 2, 2: 5, 3: 3}, {0: 1, 1: 2, 2: 5, 3: 3}),

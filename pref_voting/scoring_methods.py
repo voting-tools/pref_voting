@@ -103,6 +103,28 @@ def plurality_ranking(profile, curr_cands=None, local=True, tie_breaking=None):
     return p_ranking
 
 
+def marginal_borda_scores(edata, curr_cands=None):
+    """Return each candidate's sum of margins against the other candidates.
+
+    If provided, ``curr_cands`` determines both who receives a score and
+    which opponents count. The returned dictionary follows that order.
+    For a ProfileWithTies, the profile's current preference rule applies.
+    """
+    candidates = edata.candidates if curr_cands is None else curr_cands
+    if len(candidates) == 0:
+        return {}
+
+    # As in minimax_scores(), these classes use margins by default.
+    if hasattr(edata, "_get_margin_matrix"):
+        margins, _ = edata.strength_matrix(curr_cands=curr_cands)
+        # Sum Python numbers so a large total cannot overflow a NumPy integer.
+        return {c: sum(row) for c, row in zip(candidates, margins.tolist())}
+
+    # Some election data provide individual margins only, or use supports
+    # as the default strength.
+    return {c: sum(edata.margin(c, d) for d in candidates) for c in candidates}
+
+
 @vm(name="Borda", input_types=[ElectionTypes.PROFILE, ElectionTypes.MARGIN_GRAPH])
 def borda(edata, curr_cands=None, algorithm="positional"):
     r"""The **Borda score** of a candidate is calculated as follows: If there are :math:`m` candidates, then the Borda score of candidate :math:`c` is :math:`\sum_{r=1}^{m} (m - r) * Rank(c,r)` where :math:`Rank(c,r)` is the number of voters that rank candidate :math:`c` in position :math:`r`. The Borda winners are the candidates with the largest Borda score in the ``profile`` restricted to ``curr_cands``.
@@ -150,9 +172,7 @@ def borda(edata, curr_cands=None, algorithm="positional"):
         borda_scores = edata.borda_scores(curr_cands=curr_cands)
 
     if algorithm == "marginal":
-        borda_scores = {
-            c: sum([edata.margin(c, d) for d in curr_cands]) for c in curr_cands
-        }
+        borda_scores = marginal_borda_scores(edata, curr_cands=curr_cands)
 
     max_borda_score = max(borda_scores.values())
 

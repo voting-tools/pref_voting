@@ -46,11 +46,11 @@ checkout and writes the results under the benchmark folder. It prints
 both paths before starting. It uses an active Python environment or the
 checkout's `.venv/bin/python` when available.
 
-The update measures your checkout across all 64 sizes, Shortlisting
+The update measures your checkout across all 64 sizes, sparse profiles
 and the polarized elections. Five workers handle the size grid. Standard
 method rows use 20 elections with a two-second limit per call and five
-seconds per row. Operations use up to five batches. The two experiments
-have separate timing rules below.
+seconds per row. Ordinary profile operations use up to five batches. Sparse profiles
+and polarized elections have separate timing rules below.
 
 Each full run creates a dated folder under `benchmarks/runs/` with
 `previous.json` (the old website results, if present), `results.json`
@@ -116,12 +116,11 @@ timing comparisons. Supply `--docs` only to replace the embedded
 documentation data in `docs/source/_static/benchmarks/baseline.js`.
 
 To check just one workload, choose a suite or filter by method name.
-`--suite` accepts `methods`, `operations`, `generators`, `panels`,
-`simulation` and `spatial`. It can be repeated. `--method` searches both names and Python symbols.
+`--suite` accepts `methods`, `operations`, `generators`, `sparse` and `spatial`. It can be repeated. `--method` searches both names and Python symbols.
 
 ```sh
 python benchmarks/snapshot.py --method minimax --sizes 5x101 --output minimax.json
-python benchmarks/snapshot.py --suite panels --output shortlisting.json
+python benchmarks/snapshot.py --suite sparse --timeout 2 --budget 5 --output sparse.json --html sparse.html
 python -m pytest -q benchmarks/test_snapshot.py
 ```
 
@@ -129,70 +128,41 @@ python -m pytest -q benchmarks/test_snapshot.py
 
 The [timing guide](../docs/source/benchmarks.rst) describes the inputs and
 limits. [snapshot.py](snapshot.py) combines the existing operation lists,
-generator suite, grade generator, timing helpers and [shortlisting
-workload](panels.py). Each election size uses a single set of inputs per
-ballot type. `--samples` sets the number of method inputs or Shortlisting panels.
-`--repeat` changes how many batches the timer runs for a single operation.
+generator suite, grade generator, timing helpers and [sparse profile
+operations](sparse_profiles.py). The `--samples` option sets the number of
+inputs for each method and each sparse operation. The `--repeat` option
+sets the number of batches for other profile operations and generators.
 
-#### Shortlisting
+#### Sparse profiles
 
-[panels.py](panels.py) contains the code needed from `shortlisting_repo`.
-You can run it without a separate checkout of the simulation. The original
-project scores several rules together. The benchmark times each scoring
-expression and its top-10 selection separately. The simulation generates
-the submitted grades, builds a `GradeProfile`, converts it to a
-`ProfileWithTies` and gets the margins before timing these five rules.
-It also draws tie priorities before timing.
+Choose **Sparse profiles** and select 5, 25 or 100 candidates graded per voter.
+All three cases have 100 voters and 100 candidates. Each voter gets a
+random candidate order and one random grade from 0 through 4 per candidate.
+The three ballots keep the first 5, 25 or 100 entries from that same draw.
+A submitted zero is a grade. Only candidates graded together contribute
+pairwise comparisons under ordinary strict preference.
 
-| Part of the benchmark | Original project code |
-|---|---|
-| Panel draws and grades | `source/analysis/reviewer_severity/ability_strictness.py` and the individual shifts in `talk_fixed_budget.py` |
-| Minimax, Borda, Copeland and Approval | `source/pref_backend.py`, including the Borda expression from `mean_borda` |
-| Plurality with one random favorite | The `plurality_one_vote` calculation in `simulate.score_ballots` |
-| Which candidates get invited | `coverage.rank` with the project's random priority, then the first 10 entries |
+Each timer measures one call to pref_voting. Setup, ballot generation
+and result checks take place outside the timer. The default uses one
+warm-up profile (seed 41) and 20 measured profiles (seeds 42–61).
+A first call starts with no saved margin matrix. A saved-matrix call
+starts with the full matrix already available.
 
-The project calls the score for every tied favorite `plurality` internally
-and labels it Approval in `article_experiments.py`. A grade of 4 is not
-required. The `pref_voting` backend computes the full Minimax ranking.
-The default workloads are 5, 25 and 100 grades per reviewer with five
-reviews per candidate. The 20 trials use seed 20261206 and individual
-reviewer shifts with standard deviation 15. This seed applies only to
-Shortlisting.
+- `GradeProfile.avg_grade_function()` gives the averages for all candidates.
+  `GradeProfile.median(c)` is a single candidate query for the first
+  candidate on the first ballot, who is guaranteed to have a grade.
+- `GradeProfile.to_ranking_profile()` includes the conversion and construction.
+  The separate `ProfileWithTies` constructor starts from rankings.
+- `borda(algorithm="marginal")` returns the winners. The separate
+  `marginal_borda_scores()` rows measure all scores when the checkout
+  provides that function. Earlier checkouts omit those rows.
+- `minimax_scores()` runs once. Copeland uses one point per win and half a
+  point per tie. Both start with a saved matrix. The two `tops_scores()`
+  calls use the library’s approval and split options.
 
-#### Shortlisting simulation
-
-Open [Shortlisting simulation](../docs/source/_static/benchmarks/index.html#simulation).
-Choose **25 grades per reviewer** to see **One full Shortlisting trial**.
-The benchmark uses the project's `talk_gaps.fixed_panel` calculation in
-[simulation.py](simulation.py). Each trial draws a panel, applies fixed
-cutoffs, a shared shift, individual shifts and the largest-gap rule, then
-scores eight rules under each condition. It records how many true top-ten
-candidates made each shortlist and whether it included the best candidate.
-This measures one step of the 4,000-trial run. It excludes process startup
-and writing files.
-
-For the individual operations, the simulation draws the grades that the
-reviewers submit. NumPy handles assignments, errors, shifts, random priorities
-and grade cutoffs. SciPy converts random quantiles to candidate quality.
-**Generate a panel** includes those draws. **Build a GradeProfile** begins
-with the resulting arrays. A grade of zero counts. A reviewer who omitted a
-candidate contributes no comparison involving that candidate.
-
-The two scoring benchmarks follow `shortlisting_repo/integration/benchmark.py`.
-**Mean, Borda and Copeland** and **All eight scores** both start with the
-submitted grades, build both profiles and request the margin matrix. The
-second also computes reviewer-adjusted scores, Approval, Plurality, Minimax
-and Median. It uses the existing reviewer model. The separate seven-shortlist
-task uses `talk_fixed_budget`'s rules, which omit the reviewer adjustment
-from selection. Each row measures its own task. The timings overlap.
-
-One warm-up precedes three passes over the same 20 panels, for a median
-over 60 calls. The total time allowance is three times `--budget`.
-To run the five top-ten methods and the simulation together, use
-
-```sh
-python benchmarks/snapshot.py --suite panels --suite simulation --timeout 2 --budget 5 --output shortlisting.json --html shortlisting.html
-```
+Older saved runs can still be opened. Their two Shortlisting sections
+are excluded from the report. To measure sparse profiles in a full
+snapshot, run the usual updater from the repository root.
 
 #### Polarized elections
 

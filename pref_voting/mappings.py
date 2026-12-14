@@ -250,37 +250,76 @@ class _Mapping(object):
 
         return self.extended_strict_pref(x, y) or self.extended_indiff(x, y)
 
-    def _indifference_classes(self, items, use_extended=False):
+    def _indifference_classes(self, items, use_extended=False, *, order_by_value=False):
+        """Group the given items into indifference classes.
+
+        By default, return the classes in the order they first appear in
+        items. Set order_by_value=True to return them from best to worst.
+        Items within a class always keep their original order.
+
+        Items without a value are omitted unless use_extended is True.
+        In that case they form one class, which is last when ordering by value.
         """
-        Return a list of the indifference classes of the items.
-        """
-        indiff_classes = list()
-        processed_items = set()
-        compare_fnc = self.extended_compare if use_extended else self.compare
-        for x in items:
-            if x not in processed_items:
-                indiff = [y for y in items if compare_fnc(x, y) == 0]
-                if len(indiff) > 0:
-                    indiff_classes.append(indiff)
-                for y in indiff:
-                    processed_items.add(y)
-        return indiff_classes
+        assigned = []
+        unassigned = []
+        first_position = {}
+
+        for i, x in enumerate(items):
+            # If an item occurs more than once, keep its first position.
+            if not order_by_value:
+                first_position.setdefault(x, i)
+
+            if x in self.mapping:
+                assigned.append(x)
+            else:
+                # An item in a subset may be unassigned, but it must still
+                # belong to the domain. Skip the lookup for the domain itself.
+                assert items is self.domain or x in self.domain, (
+                    f"{x} not in the domain {self.domain}"
+                )
+                if use_extended:
+                    unassigned.append(x)
+
+        # Sort by value so tied items are consecutive. Python's stable sort
+        # preserves the order in which tied items appeared in the input.
+        value_key = functools.cmp_to_key(self.compare_function)
+        assigned.sort(key=lambda x: value_key(self.mapping[x]), reverse=True)
+
+        # Start a new class when the next value is no longer tied with
+        # the first value in the current class.
+        classes = []
+        if assigned:
+            first_value = self.mapping[assigned[0]]
+            tied = []
+            for x in assigned:
+                value = self.mapping[x]
+                if self.compare_function(first_value, value) != 0:
+                    classes.append(tied)
+                    tied = []
+                    first_value = value
+                tied.append(x)
+            classes.append(tied)
+
+        if unassigned:
+            classes.append(unassigned)
+
+        # The first item in each class tells us where that class first
+        # appeared in the input. sorted_domain() skips this step.
+        if not order_by_value:
+            classes.sort(key=lambda group: first_position[group[0]])
+
+        return classes
 
     def sorted_domain(self, extended=False):
+        """Return the indifference classes from best to worst.
+
+        If extended is True, items without a value are tied for last.
+        Otherwise, omit them.
         """
-        Return a list of the indifference classes sorted according to the compare function (or extended compare function if extended is True).
-        """
-        indiff_classes = (
-            self._indifference_classes(self.domain, use_extended=True)
-            if extended
-            else self._indifference_classes(self.defined_domain)
+        items = self.domain if extended else self.defined_domain
+        return self._indifference_classes(
+            items, use_extended=extended, order_by_value=True
         )
-
-        compare_fnc = self.extended_compare if extended else self.compare
-
-        key_func = functools.cmp_to_key(lambda xs, ys: compare_fnc(xs[0], ys[0]))
-
-        return sorted(indiff_classes, key=key_func, reverse=True)
 
     def as_dict(self):
         """

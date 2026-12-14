@@ -42,7 +42,7 @@ def main():
     python = venv if venv.is_file() and sys.prefix == sys.base_prefix else sys.executable
     baseline = REPORT / "baseline.js"
     print("Quick check. The baseline stays unchanged." if args.quick else
-          "Updating the local baseline for all 64 sizes, Shortlisting and polarized elections.")
+          "Updating the local baseline for all 64 sizes, sparse profiles and polarized elections.")
     print(f"Reading the library from {source / 'pref_voting'}")
     print(f"Baseline file   {baseline}", flush=True)
 

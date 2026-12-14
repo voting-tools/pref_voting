@@ -1,4 +1,5 @@
 import pickle
+from itertools import product
 
 import matplotlib
 import numpy as np
@@ -899,3 +900,94 @@ def test_copeland_scores_preserve_custom_arithmetic():
         for _ in range(11):
             expected += tie_score
         assert prof.copeland_scores(scores=(1, tie_score, 0))[0] == expected
+
+
+def test_full_matrix_matches_each_margin_and_returns_a_copy():
+    p = ProfileWithTies(
+        [{40: 1, 10: 3}, {20: 1, 10: 1}], [3, 2], candidates=[40, 30, 20, 10]
+    )
+    for change in (None, p.use_extended_strict_preference, p.use_strict_preference):
+        if change:
+            change()
+        candidates = p.candidates
+        expected = np.array([[p.margin(a, b) for b in candidates] for a in candidates])
+        result = p.margin_matrix
+        np.testing.assert_array_equal(result, expected)
+        result[0, 1] = 9876
+        np.testing.assert_array_equal(p.margin_matrix, expected)
+        restricted, _ = p.strength_matrix(curr_cands=[40, 10])
+        np.testing.assert_array_equal(restricted, expected[np.ix_([3, 0], [3, 0])])
+
+
+def test_large_support_counts_that_differ_by_one():
+    p = ProfileWithTies([{0: 1, 1: 2}, {1: 1, 0: 2}], [2**63 + 1, 2**63])
+    np.testing.assert_array_equal(p.margin_matrix, [[0, 1], [-1, 0]])
+
+
+def test_empty_margin_matrix_keeps_its_previous_shape():
+    assert ProfileWithTies([]).margin_matrix.shape == (0,)
+
+
+@pytest.mark.parametrize("points", [(1, 0, -1), (1, 0.5, 0), (2, 0.1, -0.3)])
+def test_copeland_scores_match_ordered_pair_calculation(points):
+    p = ProfileWithTies(
+        [{"A": 1, "C": 3}, {"B": 1, "A": 1}], [7, 1], candidates=list("ABCDE")
+    )
+    for extended in [False, True]:
+        if extended:
+            p.use_extended_strict_preference()
+        for selected in [[], ["A"], list("EDCBA"), list("DEBCD")]:
+            expected = dict.fromkeys(selected, 0.0)
+            for a in selected:
+                for b in selected:
+                    if a == b:
+                        continue
+                    margin = p.margin(a, b)
+                    expected[a] += (
+                        points[0]
+                        if margin > 0
+                        else points[2]
+                        if margin < 0
+                        else points[1]
+                    )
+            actual = p.copeland_scores(curr_cands=selected, scores=points)
+            assert list(actual.items()) == list(expected.items())
+
+
+def test_repeated_candidate_continues_from_the_previous_total():
+    p = ProfileWithTies([{}], candidates=[0, 1, 2, 3])
+    # The two rows for candidate 0 each contain three ties with other candidates.
+    scores = p.copeland_scores(curr_cands=[0, 1, 2, 3, 0], scores=(1, 0.1, 0))
+    expected = 0.0
+    for _ in range(6):
+        expected += 0.1
+    assert scores[0] == expected
+
+
+def test_supports_match_individual_preferences_after_switching_modes():
+    # Exhaust all ways to omit or rank three candidates at levels 1 or 4.
+    # X is outside the profile, and D is never ranked.
+    for levels in product([None, 1, 4], repeat=3):
+        ballot = {c: r for c, r in zip("ABC", levels) if r is not None}
+        p = ProfileWithTies(
+            [ballot, {"X": 1, "A": 2}, {}, {"B": 1}],
+            [3, 2, 1, 0],
+            candidates=list("ABCD"),
+        )
+        for extended in [False, True, False, True]:
+            if extended:
+                p.use_extended_strict_preference()
+            elif p.using_extended_strict_preference:
+                p.use_strict_preference()
+            assert p.using_extended_strict_preference is extended
+            for a, b in product(p.candidates, repeat=2):
+                expected = 0
+                for ranking, count in zip(*p.rankings_counts):
+                    prefers = (
+                        ranking.extended_strict_pref
+                        if extended
+                        else ranking.strict_pref
+                    )
+                    if prefers(a, b):
+                        expected += count
+                assert p.support(a, b) == expected

@@ -23,9 +23,8 @@ import numpy as np
 
 import bench_generators
 import config
-import panels
 import pref_voting
-import simulation
+import sparse_profiles
 import spatial
 from bench_grade_methods import _make_grade_profile
 from bench_profile_ops import profile_operations
@@ -52,8 +51,7 @@ REPORT_DIR = ROOT / "docs/source/_static/benchmarks"
 # Pair each power of ten with the next odd voter count.
 VOTERS = (10, 11, 100, 101, 1000, 1001, 10000, 10001)
 SIZES = [f"{c}x{v}" for c in range(3, 11) for v in VOTERS]
-PANEL_SUITES = ("panels", "simulation")
-SUITES = ("methods", "operations", "generators", *PANEL_SUITES, "spatial")
+SUITES = ("methods", "operations", "generators", "sparse", "spatial")
 ABSOLUTE_MAJORITY = "other_methods.absolute_majority"
 TEST_METHODS = {
     "margin_based_methods.ranked_pairs_with_test",
@@ -207,8 +205,8 @@ def operation_cases(c, v):
         yield "PairwiseProfile", name, getattr(pairs, name)
 
 
-def measure(calls, repeat, timeout, budget, *, method=None, first_id=config.SEED, passes=1):
-    """Warm up once, then pool the individual timings across passes over the inputs."""
+def measure(calls, repeat, timeout, budget, *, method=None, warmup=None):
+    """Warm up once, then time each prepared input once or batch a single operation."""
     if not isinstance(calls, list):
         try:
             _, med, _, sd, repeats, loops = time_callable(
@@ -232,7 +230,7 @@ def measure(calls, repeat, timeout, budget, *, method=None, first_id=config.SEED
     random.seed(config.SEED)
     np.random.seed(config.SEED)
     try:
-        warm = calls[0]
+        warm = calls[0] if warmup is None else warmup
         if isinstance(warm, partial) and "rng" in warm.keywords:
             warm = partial(warm, rng=copy.copy(warm.keywords["rng"]))
         _call_with_timeout(warm, timeout)
@@ -241,13 +239,10 @@ def measure(calls, repeat, timeout, budget, *, method=None, first_id=config.SEED
         pass
     random.seed(config.SEED)
     np.random.seed(config.SEED)
-    # The simulation benchmark runs three passes over the same prepared panels.
-    planned = len(calls) * passes
-    deadline = time.perf_counter() + budget * passes
-    for i in range(planned):
-        trial = i % len(calls)
-        fn = calls[trial]
-        seed = first_id + trial
+    planned = len(calls)
+    deadline = time.perf_counter() + budget
+    for i, fn in enumerate(calls):
+        seed = config.SEED + i
         remaining = deadline - time.perf_counter()
         if remaining <= 0:
             break
@@ -276,8 +271,6 @@ def measure(calls, repeat, timeout, budget, *, method=None, first_id=config.SEED
         status = "error" if errors else "timeout"
     result = dict(median_s=statistics.median(times) if times else None, status=status,
                   completed=len(times), planned=planned, error=errors[0] if errors else None)
-    if passes > 1:
-        result["passes"] = passes
     result.update({k: len(outcomes[k]) for k in ("empty", "timeouts")})
     result["declined"] = 0  # Keep the protocol 2 JSON layout for existing reports.
     result["errors"] = len(errors)  # Includes invalid empty results.
@@ -300,13 +293,13 @@ def cases(args):
         if "methods" in args.suite:
             for case in method_cases(c, v, args.samples, args.method.casefold()):
                 yield "methods", size, *case
-    for suite, module, kind in (("panels", panels, "GradeProfile"), ("simulation", simulation, "Simulation")):
-        if suite not in args.suite:
-            continue
-        for width in panels.LOADS:
-            ops = [module.operations(width, trial) for trial in range(args.samples)]
-            for name in ops[0]:
-                yield suite, str(width), kind, name, [o[name] for o in ops], None, False
+    if "sparse" in args.suite:
+        for width in sparse_profiles.WIDTHS:
+            samples = [sparse_profiles.operations(width, config.SEED + i)
+                       for i in range(args.samples)]
+            for name in samples[0]:
+                calls = [sample[name] for sample in samples]
+                yield "sparse", str(width), "Grades 0–4", name, calls, None, False
 
 
 def metadata(args):
@@ -327,38 +320,38 @@ def metadata(args):
                 workers=args.jobs, sizes=args.sizes, suites=args.suite,
                 threads={k: os.getenv(k) for k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS",
                          "VECLIB_MAXIMUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS")})
-    for suite in PANEL_SUITES:
-        if suite in args.suite:
-            name = "shortlisting" if suite == "panels" else "simulation"
-            meta[name] = dict(seed=panels.SEED, condition="individual", shift_sd=panels.SHIFT_SD,
-                              candidates=panels.N, reviews=panels.REVIEWS, k=panels.K, workers=1)
-    if "simulation" in args.suite:
-        meta["simulation"].update(passes=simulation.PASSES, full_trial_load=panels.LOAD,
-                                  full_trial_conditions=["fixed", "shared", "individual", "gaps"])
+    if "sparse" in args.suite:
+        meta["sparse"] = dict(candidates=len(sparse_profiles.CANDIDATES),
+                              voters=sparse_profiles.VOTERS, widths=sparse_profiles.WIDTHS,
+                              grades=sparse_profiles.GRADES, workers=1)
     return meta
 
 
 def split_sizes(args):
     """Keep a size together so its methods can share prepared elections."""
-    suites = [s for s in args.suite if s not in PANEL_SUITES and s != "spatial"]
+    suites = [s for s in args.suite if s not in ("sparse", "spatial")]
     if suites:
         for size in reversed(args.sizes):
             yield argparse.Namespace(**{**vars(args), "sizes": [size], "suite": suites})
-    workloads = [s for s in args.suite if s in PANEL_SUITES]
-    if workloads:
-        yield argparse.Namespace(**{**vars(args), "sizes": [], "suite": workloads})
+    if "sparse" in args.suite:
+        yield argparse.Namespace(**{**vars(args), "sizes": [], "suite": ["sparse"]})
 
 
 def run_cases(args):
     rows = []
-    # Each parallel worker handles a whole election size or the shortlisting suite.
     summarize_size = args.docs and args.jobs > 1
+    # Warm up on a different profile. Otherwise the first measured call
+    # would find a margin matrix saved by the warm-up.
+    warmups = {}
     for suite, size, kind, name, calls, key, registered in cases(args):
         label = f"{suite} {size} {kind} · {name}"
-        # The shortlisting project uses a fixed seed and zero-based trial numbers.
-        result = measure(calls, args.repeat, args.timeout, args.budget, method=key,
-                         first_id=0 if suite in PANEL_SUITES else config.SEED,
-                         passes=simulation.PASSES if suite == "simulation" else 1)
+        warmup = None
+        if suite == "sparse":
+            if size not in warmups:
+                warmups[size] = sparse_profiles.operations(int(size), config.SEED - 1)
+            warmup = warmups[size][name]
+        result = measure(calls, args.repeat, args.timeout, args.budget,
+                         method=key, warmup=warmup)
         row = dict(suite=suite, size=size, input=kind, name=name, **result)
         if key:
             row.update(method=key, registered=registered, group=method_group(calls[0].func))

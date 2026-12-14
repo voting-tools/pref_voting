@@ -141,7 +141,7 @@ body:not(.standalone) .local-only,[hidden]{display:none!important}
       <label id="kindLabel"><span>Profile type</span><select id="input"></select></label>
       <label id="candLabel">Candidates<select id="candidates"></select></label>
       <label id="voterLabel">Voters<select id="voters"></select></label>
-      <label id="widthLabel" hidden>Grades per reviewer<select id="width"></select></label>
+      <label id="widthLabel" hidden>Candidates graded per voter<select id="width"></select></label>
       <label id="query">Search<input id="search" type="search" placeholder="Find a method"></label>
     </div>
     <p id="description"></p>
@@ -189,13 +189,13 @@ const categories = {
   probabilistic: 'Probabilistic methods', grading: 'Grading methods',
   utility: 'UtilityProfile methods', swf: 'SWF methods',
   profile: 'Profile', pwt: 'ProfileWithTies', grades: 'GradeProfile',
-  pairs: 'PairwiseProfile', generators: 'Generators', panels: 'Shortlisting',
-  simulation: 'Shortlisting simulation', spatial: 'Polarized elections'
+  pairs: 'PairwiseProfile', sparse: 'Sparse profiles',
+  generators: 'Generators', spatial: 'Polarized elections'
 }
 const groups = {
   'Methods': ['voting','multiwinner','probabilistic','grading','utility','swf'],
-  'Profile operations': ['profile','pwt','grades','pairs'],
-  'Experiments': ['generators','panels','simulation','spatial']
+  'Profile operations': ['profile','pwt','grades','pairs','sparse'],
+  'Experiments': ['generators','spatial']
 }
 const inputs = {
   'Profile':'Profile · strict rankings', 'Complete PWT':'ProfileWithTies · complete',
@@ -204,32 +204,26 @@ const inputs = {
   'Grades · tri':'GradeProfile · −1, 0, 1', 'Grades · cumulative':'GradeProfile · cumulative',
   'Utility':'UtilityProfile'
 }
-const panelRules = new Map([
-  ['Minimax top 10', 'Find the Minimax winners, remove them together and repeat. Take the first 10 from the resulting ranking.'],
-  ['Borda top 10', 'Select the 10 candidates with the highest sums of pairwise margins.'],
-  ['Copeland top 10', 'Award 1 point for a pairwise win and ½ for a tie. Select the 10 highest scores.'],
-  ['Plurality top 10', 'Each reviewer gives one vote to a highest-graded candidate, choosing randomly among ties.'],
-  ['Approval top 10', 'Each reviewer approves everyone who received their highest grade, even when that grade is below 4.']
-])
-const simulationSteps = new Map([
-  ['One full Shortlisting trial', 'One trial of the 4,000-trial experiment. Generate the panel, apply all four grading conditions and evaluate the eight shortlists under each condition. Only measured at 25 grades per reviewer.'],
-  ['Generate a panel', 'Draw candidate quality, reviewer assignments, errors, individual grading shifts and tie priorities. Generate each reviewer’s grades from 0 to 4.'],
-  ['Prepare the reviewer adjustment', 'Use the assignments to set up the model that corrects for reviewer severity.'],
-  ['Build a GradeProfile', 'Turn the simulated reviewers’ submitted grades into a GradeProfile.'],
-  ['Rank each reviewer’s graded candidates', 'Convert each reviewer’s grades to a ranking with ties, before constructing the profile. Omitted candidates stay unranked.'],
-  ['Approval scores', 'Give one point to each candidate tied for a reviewer’s highest grade. Only the score calculation is timed.'],
-  ['Adjust scores for reviewer severity', 'Fit the project’s reviewer adjustment to the submitted grades using the existing assignments and model.'],
-  ['Convert grades to ProfileWithTies', 'Rank the candidates each reviewer graded, preserve ties and build the profile, including pairwise counts.'],
-  ['Build ProfileWithTies from existing rankings', 'Start with rankings already computed. This isolates profile construction and pairwise counting.'],
-  ['Request the margin matrix again', 'Read profile.margin_matrix a second time on the same profile. This measures the cost of asking for the matrix again.'],
-  ['Mean grade per candidate', 'Compute the mean of each candidate’s five grades for all 100 candidates.'],
-  ['Median grade per candidate', 'Find the middle of each candidate’s five grades for all 100 candidates.'],
-  ['Mean, Borda and Copeland', 'Build both profiles from the submitted grades, get the margins and compute these three scores.'],
-  ['All eight scores', 'Build both profiles and compute Mean, Borda, Copeland, reviewer-adjusted scores, Approval, Plurality, Minimax and Median. The reviewer model is already set up.'],
-  ['Generate a panel and select seven shortlists', 'Use individual reviewer shifts, compute all eight scores and choose ten candidates per rule. The project omits the reviewer-adjusted score from these seven lists.']
-])
-const isPanel = k=>k==='panels' || k==='simulation'
-const trialLabel = k=>isPanel(k)?'trial':k==='spatial'?'election':'seed'
+// Older snapshots may include the two retired Shortlisting suites.
+const retired = new Set(['panels','simulation'])
+const trialLabel = k=>k==='spatial'?'election':'seed'
+function sparseDescription(name) {
+  if(name.startsWith('borda(')) return 'Marginal Borda winners.'
+  if(name.startsWith('marginal_borda_scores')) return 'Sum of pairwise margins for every candidate.'
+  if(name.startsWith('minimax_scores')) return 'One round of Minimax using the saved matrix.'
+  if(name.startsWith('copeland_scores')) return 'One point per win and half a point per tie, using the saved matrix.'
+  return {
+    'GradeProfile construction':'Build the profile from grade dictionaries.',
+    'GradeProfile.avg_grade_function()':'Mean grade of every candidate. A submitted zero counts.',
+    'GradeProfile.median(c)':'Median grade of one candidate graded on the first ballot.',
+    'GradeProfile.to_ranking_profile()':'Convert grades to rankings with ties and build a ProfileWithTies.',
+    'ProfileWithTies construction':'Build the profile from existing rankings.',
+    'ProfileWithTies.margin_matrix (first call)':'Build the matrix from the support counts.',
+    'ProfileWithTies.margin_matrix (saved matrix)':'Read a copy of the saved matrix.',
+    "tops_scores(score_type='approval')":'Each candidate tied for first gets one point.',
+    "tops_scores(score_type='split')":'Candidates tied for first divide one point equally.'
+  }[name]
+}
 const operations = {Profile:'profile','Complete PWT':'pwt',Truncated:'pwt',GradeProfile:'grades',PairwiseProfile:'pairs'}
 function section(row) {
   // Group older saved runs the same way as new runs before matching them.
@@ -256,7 +250,7 @@ const [input,candidates,voters,width,search,timeoutsOnly,matched] =
 const testMethods=new Set(['margin_based_methods.ranked_pairs_with_test','margin_based_methods.river_with_test'])
 function forReport(run) {
   const rows=run.rows.filter(r=>!testMethods.has(r.method) &&
-    (r.suite!=='panels' || panelRules.has(r.name))).map(r=>{
+    !retired.has(r.suite)).map(r=>{
     if(!r.declined) return r
     // Earlier runs recorded a method returning None in a separate field.
     return {...r, status:r.completed?'partial':'error', error:r.error || 'Returned None',
@@ -352,7 +346,7 @@ function choose(k) {
   const old=group
   group=k
   const scope=current()
-  const panels=isPanel(k), spatial=k==='spatial', methods=scope[0].row.suite==='methods'
+  const sparse=k==='sparse', spatial=k==='spatial', methods=scope[0].row.suite==='methods'
   $('#category').value=k
   for(const btn of document.querySelectorAll('nav button'))
     btn.setAttribute('aria-pressed',btn.dataset.group===k)
@@ -362,9 +356,10 @@ function choose(k) {
   $('#kindLabel span').textContent=spatial?'Ballots':'Profile type'
   options(input,kinds,v=>inputs[v]||v,old===k && input.options.length?input.value:preferred,!spatial && kinds.length>1?'All profile types':null)
   $('#kindLabel').hidden=kinds.length<2
-  $('#candLabel').hidden=$('#voterLabel').hidden=panels || spatial
-  $('#widthLabel').hidden=!panels
-  if(panels) options(width,unique(scope.map(i=>i.c)).sort(byNumber),number,'25','All')
+  $('#candLabel').hidden=$('#voterLabel').hidden=sparse || spatial
+  $('#widthLabel').hidden=!sparse
+  if(sparse) options(width,unique(scope.map(i=>i.c)).sort(byNumber),
+    n=>n==='100'?'100 (complete)':number(n),'5','All')
   else if(!spatial) {
     options(candidates,unique(scope.map(i=>i.c)).sort(byNumber),number,candidates.options.length?candidates.value:'5','All')
     setVoters()
@@ -383,7 +378,7 @@ function choose(k) {
     generators:'Time to generate an election or perform the indicated conversion, using a fixed seed.'
   }[k] || ''
   const m=scope.some(i=>i.a) ? base.meta : trial.meta
-  const settings=k==='panels' ? m.shortlisting : m[k]
+  const settings=m[k]
   const label=m.label==='Baseline' ? 'v'+m.pref_voting : m.label
   $('#meta').textContent=[base===published?'':firstFile,label,(settings?.timestamp || m.timestamp).split(' ')[0]].filter(Boolean).join(' · ')
   const workers=settings?.workers || m.workers
@@ -392,22 +387,20 @@ function choose(k) {
     [m.platform?.split('-')[0],m.machine].filter(Boolean).join(' '), 'seed '+(settings?.seed ?? m.seed),
     workers+' worker'+(workers===1?'':'s'), 'source '+m.source
   ].filter(Boolean).join(' · ')
-  $('#how').textContent=k==='simulation' ?
-    'The full trial follows the Shortlisting project’s fixed, shared, individual and largest-gap grading conditions. For each shortlist, it counts how many of the true top ten were selected and whether the best candidate was selected. The other tasks use individual reviewer shifts. The full trial and the shorter tasks overlap, so don’t add the times.' :
+  $('#how').textContent=sparse ?
+    'Each row times one pref_voting call on '+m.samples+' inputs. Each voter grades a random subset on a 0–4 scale. The same voter keeps their grades as the subset grows. Zero is a grade. Unranked candidates contribute no pairwise comparisons. The warm-up uses a separate profile.' :
     spatial ?
     'The two clusters are centered at (−1.5, 0) and (1.5, 0) with independent standard normal noise on each axis. The first has 3 candidates and 51 voters, the second 2 candidates and 50 voters. Utility is negative squared distance. The same spatial draws produce both ballot versions. Borda uses symmetric scores. Instant Runoff and Bucklin use the library’s rules for truncated ballots.' :
-    panels ?
-    'The simulation generates each reviewer’s grades and builds both profiles before starting the timer. It includes scoring, ranking and selecting exactly 10 candidates. All five rules use the same random order to break ties at the cutoff. Each rule runs on '+m.samples+' panels per workload.' :
     methods ?
     'After warm-up, each profile type and size uses up to '+m.samples+' prepared elections. The time limit is '+m.timeout+
     ' s per attempt and '+m.budget+' s total per case. When time runs out, the remaining calls do not start. Only completed calls count toward the median.'+
     (k==='voting'?' For Absolute Majority, no majority is a valid timed result.':'') :
     'After warm-up, the timer repeats the same operation in batches of at least 20 ms and reports the median per call. Hover over a time for the batch size.'
-  search.placeholder=methods||spatial||k==='panels'?'Find a method':'Find an operation'
+  search.placeholder=methods||spatial?'Find a method':'Find an operation'
   search.value=''
   timeoutsOnly.checked=false
-  sort=k==='simulation'?'time':'name'
-  desc=k==='simulation'
+  sort='name'
+  desc=false
   render()
 }
 function setVoters() {
@@ -481,7 +474,7 @@ function status(row, meta) {
   if(row.problems) {
     for(const r of row.problems) {
       const [c,v]=r.size.split('x')
-      const size=v?number(c)+' candidates · '+number(v)+' voters':number(c)+' grades per reviewer'
+      const size=v?number(c)+' candidates · '+number(v)+' voters':number(c)+' candidates graded per voter'
       const profile=row.unit==='size'?'':(inputs[r.input]||r.input)+' · '
       box.append(el('p',profile+size))
       box.append(status(r,meta))
@@ -576,7 +569,7 @@ function exclusions(result, run) {
     for(const c of unique(sizes.map(([c])=>c)).sort(byNumber)) {
       const counts=sizes.filter(([n])=>n===c).map(([,v])=>v).sort(byNumber)
       const size=counts[0] ? number(c)+' candidates · '+counts.map(number).join(' / ')+' voters' :
-        number(c)+' grades per reviewer'
+        number(c)+' candidates graded per voter'
       details.append(el('div',size))
     }
   }
@@ -614,25 +607,19 @@ function efficiencyText(r) {
 }
 
 function render(target=0) {
-  const scope=current(), panels=isPanel(group), spatial=group==='spatial'
+  const scope=current(), sparse=group==='sparse', spatial=group==='spatial'
   $('#experiment').hidden=!spatial
   if(spatial) spatialDetails()
-  if(panels) {
-    const assignment=width.value ? number(500/Number(width.value))+' reviewers each grade '+width.value+' candidates.' :
-      'Reviewers grade 5, 25 or 100 candidates each.'
-    const settings=scope.find(i=>i.a)?base.meta:trial.meta
-    const conditions=' A reviewer contributes pairwise comparisons only between candidates they graded. Grade 0 counts as a grade.'
-    const timing=group==='panels'?
-      ' The simulation generates the grades and builds both profiles before timing each rule. The timer covers scoring and choosing ten candidates.' :
-      ' Each time is the median of '+settings.samples+' panels timed '+scope[0].row.passes+' times each. Some tasks include others, so don’t add the times.'+
-      (width.value && width.value!=='25'?' Select 25 grades per reviewer for the full trial.':'')
-    $('#description').textContent=assignment+' Each of the 100 candidates receives five grades from 0 to 4.'+timing+conditions
+  if(sparse) {
+    const n = width.value || '5, 25 or 100'
+    $('#description').textContent='100 candidates and 100 voters. Each voter grades '+n+' candidates. '+
+      'First call starts without a saved margin matrix. Saved matrix means it was ready before timing.'
   }
   const allTypes=!input.value && !$('#kindLabel').hidden
-  const allSizes=panels ? !width.value : !spatial && (!candidates.value || !voters.value)
+  const allSizes=sparse ? !width.value : !spatial && (!candidates.value || !voters.value)
   const overall=allSizes || allTypes
   const term=search.value.trim().toLowerCase()
-  const inSize=spatial ? scope : scope.filter(i=>panels ? (!width.value || width.value===i.c) :
+  const inSize=spatial ? scope : scope.filter(i=>sparse ? (!width.value || width.value===i.c) :
     ((!candidates.value || i.c===candidates.value) && (!voters.value || i.v===voters.value)))
   const selected=inSize.filter(i=>!input.value || input.value===i.row.input)
   const untested=$('#excluded')
@@ -662,11 +649,11 @@ function render(target=0) {
   const timeouts=list.filter(timeoutRow)
   $('#timeoutCount').textContent=number(timeouts.length)
   if(timeoutsOnly.checked) list=timeouts
-  const method=scope[0].row.suite==='methods'||group==='panels'||spatial
+  const method=scope[0].row.suite==='methods'||spatial
   const cols=[['name',method?'Method':group==='generators'?'Generator':'Operation']]
   if(trial) cols.push(['time','First run'],['newTime','Second run'],['ratio','Speedup'])
   else {
-    cols.push(['done',group==='panels'?'Panels completed':group==='simulation'?'Calls completed':scope[0].row.planned?'Completed':'Status'])
+    cols.push(['done',sparse?'Calls completed':scope[0].row.planned?'Completed':'Status'])
     if(spatial) cols.push(['efficiency','Condorcet efficiency'])
     cols.push(['time',overall?'Overall median':'Median time'])
   }
@@ -685,8 +672,8 @@ function render(target=0) {
     else if(failed(i.a) || failed(i.b)) tr.className='failed'
     name.scope='row'
     if(i.row.method) name.title=i.row.method
-    if(group==='panels') name.append(el('small',panelRules.get(i.row.name)))
-    if(group==='simulation') name.append(el('small',simulationSteps.get(i.row.name)))
+    if(sparse && sparseDescription(i.row.name))
+      name.append(el('small',sparseDescription(i.row.name)))
     if(group==='pwt' && i.row.name==='margin_matrix')
       name.append(el('small','Time per request on the same profile. The benchmark repeats the request to measure the cost of accessing the matrix again.'))
     if(allTypes) name.append(profileSummary(i.parts))
@@ -726,7 +713,7 @@ function render(target=0) {
 function validRow(r, meta) {
   if (!Object.hasOwn(categories,section(r)) || typeof r.name!=='string' ||
       typeof r.input!=='string' || typeof r.size!=='string') return false
-  const sizePattern=isPanel(r.suite) ? /^[1-9]\d*$/ : /^[1-9]\d*x[1-9]\d*$/
+  const sizePattern=r.suite==='sparse' ? /^[1-9]\d*$/ : /^[1-9]\d*x[1-9]\d*$/
   if(!sizePattern.test(r.size)) return false
   const timed=r.median_s!==null
   if(timed && !(Number.isFinite(r.median_s) && r.median_s>=0)) return false
@@ -737,8 +724,9 @@ function validRow(r, meta) {
   }
   if(r.suite==='methods') {
     if(!groups.Methods.includes(r.group) || !Object.hasOwn(inputs,r.input) || typeof r.method!=='string') return false
-  } else if(r.suite==='simulation') {
-    if(!Number.isInteger(r.passes)||r.passes<1) return false
+  } else if(r.suite==='sparse') {
+    if(meta.sparse?.candidates!==100 || meta.sparse?.voters!==100 ||
+       !['5','25','100'].includes(r.size) || r.input!=='Grades 0–4') return false
   } else if(r.suite==='spatial') {
     const run=meta.spatial
     if(!run || !['Complete rankings','Top 3'].includes(r.input) || r.size!=='5x101' ||
@@ -747,11 +735,11 @@ function validRow(r, meta) {
        r.cw_count!==run.cw_counts?.[r.input] || !Number.isInteger(r.cw_count) ||
        r.cw_count<0 || r.cw_count>r.planned || !Number.isInteger(r.wins) || r.wins<0 || r.wins>Math.min(r.cw_count,r.completed) ||
        r.efficiency!==(r.status==='ok' && r.cw_count ? r.wins/r.cw_count : null)) return false
-  } else if(r.suite!=='panels') return false
+  } else return false
   const counts=[r.completed,r.planned,r.timeouts,r.errors,r.declined,r.empty,r.no_majority??0]
   if(counts.some(n=>!Number.isInteger(n)||n<0)) return false
   if(r.no_majority && (r.method!=='other_methods.absolute_majority'||r.no_majority>r.completed)) return false
-  const planned=r.suite==='spatial'?meta.spatial.elections:meta.samples*(r.suite==='simulation'?r.passes:1)
+  const planned=r.suite==='spatial'?meta.spatial.elections:meta.samples
   if(r.empty>r.errors || r.planned!==planned || r.completed+r.declined+r.timeouts+r.errors>r.planned) return false
   if(r.seeds && Object.values(r.seeds).some(v=>!Array.isArray(v)||!v.every(Number.isInteger))) return false
   if(!timed) return !r.completed && ['declined','timeout','error'].includes(r.status)
@@ -766,6 +754,7 @@ function readRun(text) {
      !Array.isArray(m.suites)) throw Error()
   const seen=new Set()
   for(const r of data.rows) {
+    if(retired.has(r?.suite)) continue
     if(!validRow(r,m) || seen.has(key(r))) throw Error()
     seen.add(key(r))
   }

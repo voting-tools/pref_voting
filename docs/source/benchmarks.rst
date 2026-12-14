@@ -66,69 +66,27 @@ For operations and generators the runner warms up the call, then
 calibrates the batch size until a batch takes at least 20 ms. It divides
 by the number of calls and takes the median over batches, normally five.
 
-On an existing **ProfileWithTies**, requesting ``profile.margin_matrix``
-again measures the cost of repeated access. The measured version saves
-pairwise support counts and uses them to build a new array each time.
-This operation is timed under **ProfileWithTies**.
+Sparse profiles
+---------------
 
-Shortlisting
-------------
+Open `Sparse profiles <_static/benchmarks/index.html#sparse>`_ and choose
+how many candidates each voter grades. Each of the 100 voters grades
+**5**, **25** or **100** of the same 100 candidates on a scale from 0 to 4.
+Each voter keeps the same grades when the ballot expands. A grade of zero
+counts. An omitted candidate makes no pairwise comparison on that ballot.
 
-Each method selects 10 of 100 candidates. Every candidate receives
-five grades from 0 to 4. With 25 grades per reviewer there are 20
-reviewers. With 5 or 100 grades per reviewer there are 100 or 5 reviewers.
+Each row times one pref_voting call. The default is the median of 20 calls
+on different profiles, after warming up on a separate profile. Generating
+the ballots takes place before timing. Profile construction is timed in
+its own rows. The conversion from grades to rankings includes building
+the resulting ``ProfileWithTies``.
 
-The simulation generates the grades submitted by each reviewer, builds a
-``GradeProfile`` and converts it to a ``ProfileWithTies``. The reviewer
-contributes comparisons only between candidates they graded. A grade
-of zero counts as a submitted grade. An omission contributes no
-comparison in either direction.
-
-The five timers start after the simulation generates the grades, builds
-the profiles and draws random tie priorities. Each time includes scoring, ranking
-and selection of ten candidates. All five methods use the same random
-candidate order to resolve tied scores.
-
-* **Minimax** finds all current winners by defeat margin, removes
-  them together and repeats until it has ranked everyone. It then
-  takes the first 10.
-* **Borda** sums each candidate's pairwise margins.
-* **Copeland** awards one point for each pairwise win and half a point
-  for each tie.
-* **Plurality** gives each reviewer one vote. A random draw selects
-  one candidate when several share that reviewer's highest grade.
-* **Approval** gives a point to every candidate who received that
-  reviewer's highest grade. A reviewer whose highest grade is 3
-  approves everyone they graded 3.
-
-The benchmark uses the shortlisting project's individual reviewer
-shifts, with standard deviation 15 and seed 20261206. The standard
-run uses trials 0 through 19 for each workload. **20 / 20** means
-that the method produced a shortlist for every panel.
-
-Shortlisting simulation
------------------------
-
-Open the `Shortlisting simulation <_static/benchmarks/index.html#simulation>`_
-and select **25 grades per reviewer**. **One full Shortlisting trial**
-measures one iteration of the 4,000-trial experiment. It generates one
-panel and applies four grading conditions. These use fixed grade cutoffs,
-one shift shared by all reviewers, individual shifts or cutoffs at the
-largest gaps in each reviewer's assessments. Under every condition, the
-experiment computes eight shortlists. It counts how many of the true top
-ten made each list and checks whether the best candidate was selected.
-
-**Generate a panel** includes drawing assignments, qualities, errors,
-individual reviewer shifts, tie priorities and grades. The two scoring
-tasks **Mean, Borda and Copeland** and **All eight scores** start with
-the submitted grades. Both include constructing the profiles and
-getting the margins. The eight scores include the five top-ten rules
-plus Mean, Median and a score that adjusts for reviewer severity.
-
-The simulation measures each task separately. Several tasks include
-the same operations, so their times overlap. After one warm-up, the
-runner makes three passes over the same 20 panels. **60 / 60** means
-all 60 calls completed. The median is the time for one call.
+**First call** starts without a saved margin matrix. If the operation
+builds the matrix, that work is included in its time.
+**Saved matrix** starts with that matrix already available. The two
+Borda operations distinguish the time to return all marginal scores from
+the time to return the winners. Minimax computes scores for one round.
+Copeland gives one point for a win and half a point for a tie.
 
 Polarized elections
 -------------------
@@ -164,9 +122,9 @@ seconds total for each method, input and size. For example, **0 / 20**,
 **3 timed out**, **17 not run** means the first three attempts used up
 the five seconds. The other 17 never started.
 
-For the three passes of the Shortlisting simulation the total allowance
-is 15 seconds per row. The polarized experiment applies the two-second
-limit to each method call and has no overall time limit.
+The sparse profile timings use the same limits per call and per row.
+The polarized experiment applies the two-second limit to each method
+call and has no overall time limit.
 
 The timer uses Unix signals where available. A long native
 call can delay interruption. Batched operations check the warm-up only.

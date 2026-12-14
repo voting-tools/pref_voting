@@ -196,14 +196,20 @@ class ProfileWithTies(object):
         candidates = set(self.candidates)
 
         for r, count in zip(self._rankings, self.rcounts):
-            # Candidates in this profile who are ranked on this ballot.
-            ranked = candidates.intersection(r.cands)
+            # Only candidates ranked on this ballot can be below a ranked candidate.
+            lower_ranked = []
 
-            # Both c1 and c2 must be ranked.
-            for c1 in ranked:
-                for c2 in ranked:
-                    if r.strict_pref(c1, c2):
-                        pairwise_support_counts[c1][c2] += count
+            # Start with the lowest rank and work up to the highest.
+            for group in reversed(r.to_indiff_list()):
+                ranked = candidates.intersection(group)
+                for c1 in ranked:
+                    row = pairwise_support_counts[c1]
+                    for c2 in lower_ranked:
+                        row[c2] += count
+
+                # Add the whole group only after counting its comparisons.
+                # This way, tied candidates never count against one another.
+                lower_ranked.extend(ranked)
 
         self._supports = pairwise_support_counts
         self._margin_cache = None  # The margins depend on the new support counts.
@@ -222,14 +228,20 @@ class ProfileWithTies(object):
         candidates = set(self.candidates)
 
         for r, count in zip(self._rankings, self.rcounts):
-            # Candidates in this profile who are ranked on this ballot.
-            ranked = candidates.intersection(r.cands)
+            # Every ranked candidate is above all unranked candidates.
+            lower_ranked = list(candidates.difference(r.rmap))
 
-            # c1 must be ranked, but c2 may be unranked.
-            for c1 in ranked:
-                for c2 in candidates:
-                    if r.extended_strict_pref(c1, c2):
-                        pairwise_support_counts[c1][c2] += count
+            # Start with the lowest rank and work up to the highest.
+            for group in reversed(r.to_indiff_list()):
+                ranked = candidates.intersection(group)
+                for c1 in ranked:
+                    row = pairwise_support_counts[c1]
+                    for c2 in lower_ranked:
+                        row[c2] += count
+
+                # Add the whole group only after counting its comparisons.
+                # This way, tied candidates never count against one another.
+                lower_ranked.extend(ranked)
 
         self._supports = pairwise_support_counts
         self._margin_cache = None  # The margins depend on the new support counts.
@@ -307,14 +319,32 @@ class ProfileWithTies(object):
 
         Entry [i, j] is the margin of self.candidates[i] over self.candidates[j].
         """
+
         # Compute the full matrix only when it is first requested.
         if self._margin_cache is None:
-            self._margin_cache = np.array(
-                [
-                    [self.margin(c1, c2) for c2 in self.candidates]
-                    for c1 in self.candidates
-                ]
+            # Each support dictionary was initialized using
+            # dict.fromkeys(self.candidates, 0).
+            #
+            # Python dictionaries preserve insertion order, and updating
+            # existing support counts does not change that order.
+            # Consequently, values() returns the support counts in the
+            # same order as self.candidates.
+            supports = np.array(
+                [list(self._supports[c].values()) for c in self.candidates]
             )
+
+            if np.issubdtype(supports.dtype, np.signedinteger):
+                # Entry [i, j] is support(i, j) minus support(j, i).
+                self._margin_cache = supports - supports.T
+            else:
+                # NumPy may convert very large counts to floats. Subtract the
+                # original counts first so a one-vote lead is still visible.
+                self._margin_cache = np.array(
+                    [
+                        [self.margin(c1, c2) for c2 in self.candidates]
+                        for c1 in self.candidates
+                    ]
+                )
 
         # A caller may change the returned array without changing the profile.
         return self._margin_cache.copy()
@@ -491,7 +521,11 @@ class ProfileWithTies(object):
         # Each row contains the points earned by one candidate.
         totals = {c: 0.0 for c in candidates}
         for c, row in zip(candidates, points):
-            totals[c] = float(sum(row, start=totals[c]))
+            # Continue from the previous total if c appears twice in curr_cands.
+            row[0] += totals[c]
+
+            # Add the points from left to right and keep the final total.
+            totals[c] = float(row.cumsum()[-1])
 
         return totals
 

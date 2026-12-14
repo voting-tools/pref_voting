@@ -1,14 +1,12 @@
 """Coverage and semantics of the published workload. No wall-clock thresholds."""
 
 from argparse import Namespace
-from collections import Counter
 
 import numpy as np
 import pytest
 
-import panels
-import simulation
 import snapshot
+import sparse_profiles
 import spatial
 
 
@@ -82,8 +80,8 @@ def test_default_grid_and_suites():
     args = Namespace(sizes=snapshot.SIZES, suite=snapshot.SUITES)
     parts = list(snapshot.split_sizes(args))
     assert sorted(x for p in parts for x in p.sizes) == sorted(snapshot.SIZES)
-    assert sum("panels" in p.suite for p in parts) == 1
-    assert sum("simulation" in p.suite for p in parts) == 1
+    assert sum("sparse" in p.suite for p in parts) == 1
+    assert "panels" not in snapshot.SUITES and "simulation" not in snapshot.SUITES
     assert not any("spatial" in p.suite for p in parts)  # Run once, outside the size grid.
     methods = dict(snapshot.methods())
     groups = {m: snapshot.method_group(m) for m in methods.values()}
@@ -139,91 +137,106 @@ def test_operations_and_generators():
 
 
 @pytest.mark.parametrize("width", [5, 25, 100])
-def test_panels(width):
-    ballots, ids, priority, first = panels.panel(width, 0)
-    assert ballots.shape == ids.shape == first.shape == (500 // width, width)
-    assert sorted(priority) == list(range(100))
-    assert Counter(ids.ravel()) == {c: 5 for c in range(100)}
-    for actual, repeated in zip((ballots, ids, priority, first), panels.panel(width, 0)):
-        np.testing.assert_array_equal(actual, repeated)
-    ops = panels.operations(width, 0)
-    assert len(ops) == 5
-    for select in ops.values():
-        selected = select()
-        assert len(selected) == len(set(selected)) == 10
-        assert set(selected) <= set(range(100))
+def test_sparse_inputs(width):
+    ballots = sparse_profiles.ballots(width, 42)
+    complete = sparse_profiles.ballots(100, 42)
+    assert len(ballots) == 100
+    assert ballots == sparse_profiles.ballots(width, 42)
+    assert ballots != sparse_profiles.ballots(width, 43)
+    for ballot, full in zip(ballots, complete):
+        assert len(ballot) == width
+        assert ballot == dict(list(full.items())[:width])
+        assert set(ballot.values()) <= set(range(5))
 
 
-def test_project_shortlists():
-    # Ordered IDs from shortlisting_repo's talk_fixed_budget.panel(0),
-    # individual reviewer shifts, 25 grades per reviewer, seed 20261206.
-    expected = {
-        "Minimax top 10": [80, 62, 90, 45, 81, 30, 11, 6, 24, 39],
-        "Borda top 10": [80, 62, 81, 24, 19, 30, 54, 90, 11, 6],
-        "Copeland top 10": [62, 80, 30, 24, 81, 19, 54, 90, 11, 89],
-        "Plurality top 10": [30, 81, 90, 13, 23, 11, 24, 47, 86, 89],
-        "Approval top 10": [80, 24, 90, 30, 32, 54, 67, 62, 19, 45],
+def test_sparse_operations_are_library_calls():
+    from functools import partial
+
+    operations = sparse_profiles.operations(5, 42)
+    # If the checkout has no score function, omit its rows.
+    score_rows = [name for name in operations if name.startswith("marginal_borda_scores")]
+    if hasattr(sparse_profiles.scoring_methods, "marginal_borda_scores"):
+        assert len(score_rows) == 2
+        for name in score_rows:
+            assert operations[name].func is sparse_profiles.scoring_methods.marginal_borda_scores
+    else:
+        assert not score_rows
+    for call in operations.values():
+        fn = call.func if isinstance(call, partial) else call
+        if fn is getattr:
+            assert isinstance(call.args[0], snapshot.ProfileWithTies)
+            assert call.args[1] == "margin_matrix"
+        else:
+            assert fn.__module__.startswith("pref_voting.")
+    assert operations["GradeProfile.avg_grade_function()"].__func__ is snapshot.GradeProfile.avg_grade_function
+
+
+def test_sparse_scores_use_ordinary_strict_preference(monkeypatch):
+    # One voter gives 0 a grade of zero, ties 1 and 2 above it, and omits 3.
+    monkeypatch.setattr(sparse_profiles, "ballots", lambda width, seed: [{0: 0, 1: 4, 2: 4}])
+    ops = sparse_profiles.operations(3, 42)
+    average = ops["GradeProfile.avg_grade_function()"]()
+    assert average(0) == 0 and average(3) is None
+    p = ops["GradeProfile.to_ranking_profile()"]()
+    assert p.candidates == list(range(100))
+    assert not p.using_extended_strict_preference
+    assert p.margin(1, 0) == p.margin(2, 0) == 1
+    assert p.margin(1, 2) == 0
+    for c in (0, 1, 2):
+        assert p.support(c, 3) == p.support(3, c) == 0
+    assert ops["borda(algorithm='marginal') (first call)"]() == [1, 2]
+    assert ops["borda(algorithm='marginal') (saved matrix)"]() == [1, 2]
+    assert ops["tops_scores(score_type='approval')"]()[1] == 1
+    assert ops["tops_scores(score_type='split')"]()[1] == 0.5
+
+
+def test_sparse_first_calls_are_independent():
+    ops = sparse_profiles.operations(5, 43)
+    names = ["ProfileWithTies.margin_matrix", "borda(algorithm='marginal')"]
+    if hasattr(sparse_profiles.scoring_methods, "marginal_borda_scores"):
+        names.append("marginal_borda_scores()")
+    for name in names:
+        first = ops[name + " (first call)"]
+        saved = ops[name + " (saved matrix)"]
+        assert first.args[0]._margin_cache is None
+        assert saved.args[0]._margin_cache is not None
+        np.testing.assert_equal(first(), saved())
+        # The earlier Borda implementation summed margins directly.
+        # Only the property itself must populate the cache.
+        if name == "ProfileWithTies.margin_matrix":
+            assert first.args[0]._margin_cache is not None
+
+
+def test_sparse_warmup_uses_a_separate_profile():
+    ops = sparse_profiles.operations(5, 42)
+    name = "ProfileWithTies.margin_matrix (first call)"
+    first = ops[name]
+    warmup = sparse_profiles.operations(5, 41)[name]
+    observed = []
+
+    def score():
+        observed.append(first.args[0]._margin_cache is None)
+        return first()
+
+    result = snapshot.measure([score], 1, 2, 5, warmup=warmup)
+    assert result["completed"] == result["planned"] == 1
+    assert observed == [True]
+    assert warmup.args[0]._margin_cache is not None
+
+
+def test_sparse_suite_times_only_library_operations():
+    args = Namespace(sizes=["3x10", "4x10"], suite=["sparse"], samples=1,
+                     repeat=1, budget=5, timeout=2, docs=False, jobs=1)
+    rows = snapshot.run_cases(args)
+    names = set(sparse_profiles.operations(5, 42))
+    assert {(r["size"], r["name"]) for r in rows} == {
+        (str(width), name) for width in sparse_profiles.WIDTHS for name in names
     }
-    ops = panels.operations(25, 0)
-    assert ops.keys() == expected.keys()
-    for name, ids in expected.items():
-        np.testing.assert_array_equal(ops[name](), ids)
+    assert len(rows) == len(names) * 3
+    assert all(r["status"] == "ok" and r["completed"] == 1 for r in rows)
 
 
-def test_tied_winners_and_ungraded_candidates():
-    # Removing 0 and 3 together lets 1 defeat 2 in the next round.
-    assignments = np.array([[0, 1]] * 8 + [[0, 2]] + [[1, 2]] * 3)
-    _, profile = panels.grade_profiles(np.tile([4, 0], (len(assignments), 1)), assignments, 4)
-    assert panels.minimax_tiers(profile) == {0: 0, 3: 0, 1: -1, 2: -2}
-    np.testing.assert_array_equal(panels.rank(np.zeros(4), np.array([2, 1, 3, 0])), [2, 1, 3, 0])
-
-
-def test_shortlisting_ignores_omissions_and_counts_grade_zero():
-    # One reviewer gave 4 to two candidates and 0 to another, omitting the fourth.
-    grades, profile = panels.grade_profiles(np.array([[4, 0, 4]]), np.array([[0, 1, 2]]), 4)
-    assert grades.avg(1) == 0 and grades.avg(3) is None
-    assert profile.candidates == [0, 1, 2, 3]
-    assert not profile.using_extended_strict_preference
-    assert profile.support(0, 1) == profile.support(2, 1) == 1
-    assert profile.support(0, 2) == profile.support(2, 0) == 0
-    for candidate in (0, 1, 2):
-        assert profile.support(candidate, 3) == profile.support(3, candidate) == 0
-    assert profile.tops_scores(score_type="approval") == {0: 1, 1: 0, 2: 1, 3: 0}
-
-
-def test_archived_shortlisting_trial():
-    # Trial 0 from shortlisting_repo/results/checks/talk_gaps_panels.npz.
-    # Rows are fixed, shared, individual and Gaps. Columns follow simulation.METHODS.
-    outcomes = simulation.fixed_panel(0)
-    np.testing.assert_array_equal(outcomes[:, :, 0], [
-        [4, 5, 5, 5, 5, 4, 4, 2], [6, 6, 6, 6, 4, 5, 4, 2],
-        [4, 5, 6, 5, 4, 4, 3, 3], [5, 5, 5, 6, 5, 5, 6, 4],
-    ])
-    np.testing.assert_array_equal(outcomes[:, :, 1], [
-        [1, 1, 1, 1, 1, 0, 0, 0], [1, 1, 1, 1, 1, 1, 1, 0],
-        [0, 1, 1, 1, 1, 0, 1, 0], [1, 1, 1, 1, 1, 1, 1, 0],
-    ])
-
-
-def test_simulation_measurements():
-    tasks = simulation.operations(25, 0)
-    assert "One full Shortlisting trial" in tasks
-    assert "One full Shortlisting trial" not in simulation.operations(5, 0)
-    scores, margins, _ = tasks["All eight scores"]()
-    assert set(scores) == set(simulation.METHODS)
-    np.testing.assert_array_equal(margins, tasks["Build ProfileWithTies from existing rankings"]().margin_matrix)
-    for name, key in [("Mean grade per candidate", "mean"), ("Median grade per candidate", "median"),
-                      ("Approval scores", "plurality")]:
-        actual = tasks[name]()
-        np.testing.assert_array_equal([actual[c] for c in range(100)], scores[key])
-    calls = []
-    result = snapshot.measure([lambda i=i: calls.append(i) or True for i in range(2)],
-                              1, 1, 1, first_id=0, passes=simulation.PASSES)
-    assert calls == [0, 0, 1, 0, 1, 0, 1]  # One warm-up, three passes.
-    assert result["completed"] == result["planned"] == 6
-
-
-def test_spatial_top_three_is_separate_from_shortlisting():
+def test_spatial_top_three_uses_extended_preference():
     full = spatial.ProfileWithTies([{0: 1, 1: 2, 2: 3, 3: 4, 4: 5}], rcounts=[7])
     truncated = spatial.top_three(full)
     assert truncated.candidates == full.candidates and truncated.num_voters == 7

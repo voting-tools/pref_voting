@@ -325,10 +325,25 @@ class Ranking(object):
         ) and any([any([strict_pref(c1, c2) for c2 in c2s]) for c1 in c1s])
 
     def to_indiff_list(self):
+        """Return the ranking as a tuple of indifference classes.
+
+        Candidates within each indifference class retain their order
+        in the original ranking dictionary.
         """
-        Returns the ranking as a tuple of indifference classes (represented as a tuple).
-        """
-        return tuple([tuple(self.cands_at_rank(r)) for r in self.ranks])
+
+        # Group together candidates assigned the same rank.
+        candidates_by_rank = {}
+
+        for c, rank in self.rmap.items():
+            if rank not in candidates_by_rank:
+                candidates_by_rank[rank] = []
+
+            candidates_by_rank[rank].append(c)
+
+        # Return the indifference classes from highest to lowest rank.
+        return tuple(
+            tuple(candidates_by_rank[rank]) for rank in sorted(candidates_by_rank)
+        )
 
     @classmethod
     def from_indiff_list(cls, indiff_list, cmap=None):
