@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 None
+## [1.20.1] - 2026-12-15
+
+### Added
+
+- `Profile.remove_candidates()` accepts `overwrite_cmap=True` to use the new candidate IDs as display names.
+
+### Changed
+
+- **⚠ breaking** `PairwiseProfile` now raises `ValueError` if the number of entries in `rcounts` differs from the number of ballots. Supply one count per ballot, even if a ballot contains several comparisons. Omitting `rcounts` still assigns one voter to each ballot.
+
+### Fixed
+
+- `ProfileWithTies.add_unranked_candidates()` preserves voter counts and adds them together when two rankings become identical.
+- `ProfileWithTies.anonymize()` preserves the full candidate set, including candidates whom no voter ranked. This applies to both strict and extended strict preference.
+- `Profile.remove_candidates()` keeps each remaining candidate’s original name by default, including numerical names. It still returns the new profile and a dictionary mapping each new candidate ID to its original ID.
+- `Profile.randomly_truncate()` preserves the full candidate set and candidate names, even when every voter omits a candidate.
+- `GradeProfile.min()` and `GradeProfile.max()` ignore ballots with zero voters. A grade of zero still counts when at least one voter submitted it. Both methods return `None` if nobody graded the candidate.
+
 ## [1.20.0] - 2026-12-15
 
 ### Changed

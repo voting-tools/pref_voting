@@ -315,43 +315,36 @@ class GradeProfile(object):
             else None
         )
 
+    def _grades_received(self, c):
+        """Return the distinct grades given to c by at least one voter."""
+
+        return {
+            ballot.mapping[c]
+            for ballot, count in zip(self._grades, self.gcounts)
+            if c in ballot.mapping and count > 0
+        }
+
     def max(self, c):
-        """Return the maximum of the grade of ``c``.  If ``c`` is not assigned a grade by any voter, return None."""
+        """Return the best grade given to c, or None if nobody graded c."""
 
-        grades_for_c = (
-            [-1 * self.grade_order.index(g(c)) for g in self._grades if g.has_grade(c)]
-            if self.use_grade_order
-            else [g(c) for g in self._grades if g.has_grade(c)]
-        )
+        grades = self._grades_received(c)
 
-        return (
-            (
-                self.grade_order[-1 * max(grades_for_c)]
-                if self.use_grade_order
-                else max(grades_for_c)
-            )
-            if self.has_grade(c)
-            else None
-        )
+        if self.use_grade_order:
+            # The best grade appears first in grade_order.
+            return min(grades, key=self.grade_order.index, default=None)
+
+        return max(grades, default=None)
 
     def min(self, c):
-        """Return the minimum of the grades of ``c``.  If ``c`` is not assigned a grade by any voter, return None."""
+        """Return the worst grade given to c, or None if nobody graded c."""
 
-        grades_for_c = (
-            [-1 * self.grade_order.index(g(c)) for g in self._grades if g.has_grade(c)]
-            if self.use_grade_order
-            else [g(c) for g in self._grades if g.has_grade(c)]
-        )
+        grades = self._grades_received(c)
 
-        return (
-            (
-                self.grade_order[-1 * min(grades_for_c)]
-                if self.use_grade_order
-                else min(grades_for_c)
-            )
-            if self.has_grade(c)
-            else None
-        )
+        if self.use_grade_order:
+            # The worst grade appears last in grade_order.
+            return max(grades, key=self.grade_order.index, default=None)
+
+        return min(grades, default=None)
 
     def median(self, c, use_lower=True, use_average=False):
         """Return the median grade of candidate ``c``, or None if ungraded.

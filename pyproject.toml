@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "pref_voting"
-version = "1.20.0"
+version = "1.20.1"
 description = "pref_voting is a Python package that contains tools to reason about elections and margin graphs, and implementations of voting methods."
 authors = [
     { name = "Eric Pacuit", email = "epacuit@umd.edu" },

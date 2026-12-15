@@ -504,23 +504,20 @@ class Profile(object):
 
         return MarginGraph.from_profile(self).is_uniquely_weighted()
 
-    def remove_candidates(self, cands_to_ignore):
+    def remove_candidates(self, cands_to_ignore, overwrite_cmap=False):
         r"""Return a new profile with the candidates in ``cands_to_ignore`` removed.
 
-        The remaining candidates are renumbered consecutively starting at zero.
-        The original profile is unchanged.
+        The remaining candidates receive consecutive IDs starting at zero.
+        By default, each candidate keeps their original name, even when that
+        name is a number. The original profile is unchanged.
 
         :param cands_to_ignore: The candidates to remove from the profile.
         :type cands_to_ignore: list[int]
+        :param overwrite_cmap: If True, use the new candidate IDs as display
+            names in the new profile. Defaults to False.
+        :type overwrite_cmap: bool, optional
         :returns: A new profile and a dictionary mapping each candidate in the
             new profile to its original candidate ID.
-
-        .. warning::
-
-            Since the candidates in a Profile must be named
-            :math:`0, 1, \ldots, n-1`, where :math:`n` is the number of
-            candidates, use the returned dictionary to recover the original
-            candidate IDs.
 
         :Example:
 
@@ -528,12 +525,15 @@ class Profile(object):
 
             from pref_voting.profiles import Profile
 
-            prof = Profile([[0, 1, 2], [1, 2, 0], [2, 0, 1]])
-            prof.display()
+            prof = Profile([[2, 0, 1]])
 
+            # Candidate 2 receives ID 1 and keeps the name "2".
             new_prof, original_ids = prof.remove_candidates([1])
             new_prof.display()
-            new_prof.display(cmap=original_ids)
+
+            # Use the new IDs as names instead.
+            new_prof, original_ids = prof.remove_candidates([1], overwrite_cmap=True)
+            new_prof.display()
         """
 
         # Remove the specified candidates from each ranking, preserving
@@ -550,11 +550,20 @@ class Profile(object):
         # For example, the ranking [3, 2, 0] becomes [2, 1, 0].
         new_rankings = np.searchsorted(remaining, updated_rankings)
 
-        new_profile = Profile(new_rankings, rcounts=self._rcounts, cmap=self.cmap)
-
         # Map the new candidate IDs back to the original candidate IDs.
         # In the example above, this gives {0: 0, 1: 2, 2: 3}.
         original_ids = dict(enumerate(remaining))
+
+        if overwrite_cmap:
+            # Profile generates names from the new IDs when cmap is None.
+            new_cmap = None
+        else:
+            # Keep each candidate's original name under their new ID.
+            new_cmap = {
+                new_id: self.cmap[old_id] for new_id, old_id in original_ids.items()
+            }
+
+        new_profile = Profile(new_rankings, rcounts=self._rcounts, cmap=new_cmap)
 
         return new_profile, original_ids
 
@@ -643,7 +652,11 @@ class Profile(object):
                 new_ballot = {cand: pos for pos, cand in enumerate(truncated_ranking)}
                 truncated_ballots.append(new_ballot)
 
-        return ProfileWithTies(truncated_ballots)
+        return ProfileWithTies(
+            truncated_ballots,
+            candidates=self.candidates,
+            cmap=self.cmap,
+        )
 
     def to_utility_profile(self, seed=None):
         """Returns the profile as a UtilityProfile using the function Utility.from_linear_profile to generate the utility function.

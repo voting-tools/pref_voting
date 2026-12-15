@@ -33,6 +33,7 @@ class PairwiseBallot:
             candidates (list or set, optional): Initial set of candidates. Defaults to None.
             cmap (dict, optional): Mapping of candidates to their names. Defaults to None.
         """
+
         self._comparisons = []
 
         for comp in comparisons:
@@ -338,6 +339,12 @@ class PairwiseProfile:
             rcounts (list, optional): List of counts for each comparison. Defaults to None.
             cmap (dict, optional): Mapping of candidates to their names. Defaults to None.
         """
+
+        if rcounts is not None and len(pairwise_comparisons) != len(rcounts):
+            raise ValueError(
+                "pairwise_comparisons and rcounts must have the same length."
+            )
+
         self._pairwise_comparisons = []
 
         for comps in pairwise_comparisons:

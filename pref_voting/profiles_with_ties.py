@@ -680,14 +680,16 @@ class ProfileWithTies(object):
         return new_profile, report
 
     def add_unranked_candidates(self):
-        """
-        Return a profile in which for each voter, any unranked candidate is added to the bottom of their ranking.
+        """Return a profile with unranked candidates tied at the bottom of each ranking.
+
+        Each ranking keeps its voter count. If two rankings become identical,
+        their voter counts are added together.
         """
         cands = self.candidates
         ranks = list()
         rcounts = list()
 
-        for r in self._rankings:
+        for r, count in zip(self._rankings, self.rcounts):
             min_rank = max(r.ranks) if len(r.ranks) > 0 else 1
             new_r = {c: r for c, r in r.rmap.items()}
             for c in cands:
@@ -698,13 +700,18 @@ class ProfileWithTies(object):
             found_it = False
             for _ridx, _r in enumerate(ranks):
                 if new_ranking == _r:
-                    rcounts[_ridx] += 1
+                    rcounts[_ridx] += count
                     found_it = True
             if not found_it:
                 ranks.append(new_ranking)
-                rcounts.append(1)
+                rcounts.append(count)
 
-        return ProfileWithTies([r.rmap for r in ranks], rcounts=rcounts, cmap=self.cmap)
+        return ProfileWithTies(
+            [r.rmap for r in ranks],
+            rcounts=rcounts,
+            candidates=self.candidates,
+            cmap=self.cmap,
+        )
 
     @property
     def is_truncated_linear(self):
@@ -1038,7 +1045,12 @@ The number of rankings with skipped ranks: {num_with_skipped_ranks}
                 rankings.append(r)
                 rcounts.append(1)
 
-        prof = ProfileWithTies(rankings, rcounts=rcounts, cmap=self.cmap)
+        prof = ProfileWithTies(
+            rankings,
+            rcounts=rcounts,
+            candidates=self.candidates,
+            cmap=self.cmap,
+        )
 
         if self.using_extended_strict_preference:
             prof.use_extended_strict_preference()
