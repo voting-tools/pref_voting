@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from pref_voting import utility_functions as uf
 from pref_voting.spatial_profiles import SpatialProfile
 from pref_voting.utility_profiles import UtilityProfile
 import matplotlib
@@ -195,3 +196,62 @@ def test_to_utility_profile_with_uncertainty_batch(sample_profile):
     np.random.seed(0)
     up = sample_profile.to_utility_profile(uncertainty_function=uncertainty, batch=True)
     assert type(up) == UtilityProfile
+
+
+@pytest.mark.parametrize("utility", [
+    uf.linear_utility, uf.quadratic_utility, uf.city_block_utility, uf.rm_utility,
+    uf.mixed_rm_utility, uf.shepsle_utility, uf.matthews_utility,
+])
+def test_spatial_utilities_match_individual_calls_exactly(utility):
+    # Candidates 6 and 8 share a position. The third position also tests
+    # whether a small rounding difference would change a comparison.
+    profile = SpatialProfile(
+        {8: [0.1, 0.1, 0.3], 3: [0.1, 0.3, 0.1], 6: [0.1, 0.1, 0.3]},
+        {9: [1., 1., 1.], 4: [1., -2., 3.]},
+    )
+    result = profile.to_utility_profile(utility)
+    for voter, row in zip(profile.voters, result.utilities):
+        for candidate in profile.candidates:
+            expected = utility(
+                np.array(profile.voter_position(voter)),
+                np.array(profile.candidate_position(candidate)),
+            )
+            # A tiny difference can break a tie.
+            assert row(candidate) == expected
+        assert row(6) == row(8)
+
+
+def test_custom_spatial_utility_receives_fresh_positions(sample_profile):
+    # A custom function can change its arguments. Subsequent pairs must
+    # still receive the original positions.
+    expected = [
+        (tuple(voter_pos[v]), tuple(cand_pos[c]))
+        for v in sample_profile.voters for c in sample_profile.candidates
+    ]
+    calls = []
+
+    def custom(v, c):
+        calls.append((tuple(v), tuple(c)))
+        v[:] = 0
+        c[:] = 0
+        return 0.0
+
+    sample_profile.to_utility_profile(custom)
+    assert calls == expected
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_mixed_rm_preserves_each_voters_precision(dtype):
+    candidates = {0: np.array([0.1, 0.3], dtype=dtype), 1: np.array([0.2, 0.4], dtype=dtype)}
+    voters = {0: np.array([0.2, 0.7], dtype=np.float32), 1: np.array([0.3, 0.9])}
+    profile = SpatialProfile(candidates, voters)
+    result = profile.to_utility_profile(uf.mixed_rm_utility)
+
+    for voter, row in zip(profile.voters, result.utilities):
+        for c in profile.candidates:
+            assert row(c) == uf.mixed_rm_utility(voters[voter], candidates[c])
+
+
+def test_mixed_rm_with_empty_positions():
+    profile = SpatialProfile({0: []}, {0: []})
+    assert profile.to_utility_profile(uf.mixed_rm_utility).utilities[0](0) == 0

@@ -6,11 +6,10 @@ Date: January 6, 2022
 Implementations of scoring rules.
 """
 
-from pref_voting.profiles import Profile, _find_updated_profile, _num_rank
+from pref_voting.profiles import Profile
 from pref_voting.rankings import Ranking, break_ties_alphabetically
 from pref_voting.social_welfare_function import *
 from pref_voting.voting_method import *
-from pref_voting.voting_method import _num_rank_last
 from pref_voting.voting_method_properties import ElectionTypes
 from pref_voting.weighted_majority_graphs import MarginGraph
 
@@ -111,17 +110,18 @@ def marginal_borda_scores(edata, curr_cands=None):
     For a ProfileWithTies, the profile's current preference rule applies.
     """
     candidates = edata.candidates if curr_cands is None else curr_cands
+
     if len(candidates) == 0:
         return {}
 
-    # As in minimax_scores(), these classes use margins by default.
+    # Compute margin sums directly when supported.
+    if hasattr(edata, "_get_margin_sums"):
+        return edata._get_margin_sums(candidates)
+
     if hasattr(edata, "_get_margin_matrix"):
         margins, _ = edata.strength_matrix(curr_cands=curr_cands)
-        # Sum Python numbers so a large total cannot overflow a NumPy integer.
         return {c: sum(row) for c, row in zip(candidates, margins.tolist())}
 
-    # Some election data provide individual margins only, or use supports
-    # as the default strength.
     return {c: sum(edata.margin(c, d) for d in candidates) for c in candidates}
 
 
@@ -244,15 +244,8 @@ def anti_plurality(profile, curr_cands=None):
 
     """
 
-    # get ranking data
-    rankings, rcounts = profile.rankings_counts
-
     curr_cands = profile.candidates if curr_cands is None else curr_cands
-    cands_to_ignore = np.array([c for c in profile.candidates if c not in curr_cands])
-
-    last_place_scores = {
-        c: _num_rank_last(rankings, rcounts, cands_to_ignore, c) for c in curr_cands
-    }
+    last_place_scores = profile._first_or_last_place_scores(curr_cands, last=True)
     min_last_place_score = min(list(last_place_scores.values()))
 
     return sorted(
@@ -276,17 +269,9 @@ def anti_plurality_ranking(profile, curr_cands=None, local=True, tie_breaking=No
 
     cands = profile.candidates if curr_cands is None else curr_cands
 
-    rankings, rcounts = profile.rankings_counts
-
-    if local:
-        cands_to_ignore = np.array([c for c in profile.candidates if c not in cands])
-
-    else:
-        cands_to_ignore = np.array([])
-
-    anti_plurality_scores_dict = {
-        c: _num_rank_last(rankings, rcounts, cands_to_ignore, c) for c in cands
-    }
+    opponents = cands if local else profile.candidates
+    last = profile._first_or_last_place_scores(opponents, last=True)
+    anti_plurality_scores_dict = {c: last[c] for c in cands}
 
     ap_ranking = Ranking(anti_plurality_scores_dict)
     ap_ranking.normalize_ranks()
@@ -295,6 +280,16 @@ def anti_plurality_ranking(profile, curr_cands=None, local=True, tie_breaking=No
         ap_ranking = break_ties_alphabetically(ap_ranking)
 
     return ap_ranking
+
+
+def _positional_scores(profile, candidates, score):
+    """Apply the scoring rule to the counts at each position, in rank order."""
+    counts = profile._get_rank_counts(candidates).tolist()
+    size = len(candidates)
+    return {
+        c: sum(counts[c][i] * score(size, i + 1) for i in range(size))
+        for c in candidates
+    }
 
 
 @vm(
@@ -340,37 +335,12 @@ def scoring_rule(
 
     """
 
-    # get ranking data
-    _rankings, rcounts = profile.rankings_counts
-
-    # get (restricted) rankings
-    cands_to_ignore = (
-        np.array([c for c in profile.candidates if c not in curr_cands])
-        if curr_cands is not None
-        else np.array([])
-    )
-    rankings = (
-        _rankings
-        if curr_cands is None
-        else _find_updated_profile(
-            np.array(_rankings), cands_to_ignore, len(profile.candidates)
-        )
-    )
     candidates = profile.candidates if curr_cands is None else curr_cands
+    cand_scores = _positional_scores(profile, candidates, score)
 
-    # find the candidate scores using the score function
-    cand_scores = {
-        c: sum(
-            _num_rank(rankings, rcounts, c, level) * score(len(candidates), level)
-            for level in range(1, len(candidates) + 1)
-        )
-        for c in candidates
-    }
-
-    # find maximum score
     max_score = max(cand_scores.values())
 
-    return sorted([c for c in candidates if cand_scores[c] == max_score])
+    return sorted(c for c in candidates if cand_scores[c] == max_score)
 
 
 def create_scoring_method(score, name):
@@ -446,35 +416,9 @@ def score_ranking(
                 # return an int or float
     """
 
-    # get ranking data
-    _rankings, rcounts = profile.rankings_counts
-
-    # get (restricted) rankings
-    cands_to_ignore = (
-        np.array([c for c in profile.candidates if c not in curr_cands])
-        if curr_cands is not None
-        else np.array([])
-    )
-    rankings = (
-        _rankings
-        if curr_cands is None
-        else _find_updated_profile(
-            np.array(_rankings), cands_to_ignore, len(profile.candidates)
-        )
-    )
     candidates = profile.candidates if curr_cands is None else curr_cands
-
-    # find the candidate scores using the score function
-    cand_scores = {
-        c: -1
-        * sum(
-            _num_rank(rankings, rcounts, c, level) * score(len(candidates), level)
-            for level in range(1, len(candidates) + 1)
-        )
-        for c in candidates
-    }
-
-    ranking = Ranking(cand_scores)
+    scores = _positional_scores(profile, candidates, score)
+    ranking = Ranking({c: -value for c, value in scores.items()})
     ranking.normalize_ranks()
     return ranking
 

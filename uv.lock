@@ -1484,9 +1484,8 @@ name = "numba"
 version = "0.62.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "llvmlite" },
-    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "llvmlite", marker = "python_full_version >= '3.11' and python_full_version < '3.14'" },
+    { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11' and python_full_version < '3.14'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a3/20/33dbdbfe60e5fd8e3dbfde299d106279a33d9f8308346022316781368591/numba-0.62.1.tar.gz", hash = "sha256:7b774242aa890e34c21200a1fc62e5b5757d5286267e71103257f4e2af0d5161", size = 2749817, upload-time = "2025-09-29T10:46:31.551Z" }
 wheels = [
@@ -2066,7 +2065,8 @@ dependencies = [
     { name = "nashpy" },
     { name = "networkx", version = "3.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "numba" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "ortools" },
     { name = "pathos" },
     { name = "preflibtools" },
@@ -2108,7 +2108,7 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.5.2,<4" },
     { name = "nashpy", specifier = ">=0.0.40,<0.0.41" },
     { name = "networkx", specifier = ">=3.0,<4" },
-    { name = "numba", specifier = ">=0.61.0,<0.63" },
+    { name = "numpy", specifier = ">=1.23,<3" },
     { name = "ortools", specifier = ">=9.8.0,<10" },
     { name = "pathos", specifier = ">=0.3.3,<0.4" },
     { name = "preflibtools", specifier = ">=2.0.22,<3" },

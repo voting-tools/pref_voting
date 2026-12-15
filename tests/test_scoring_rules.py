@@ -230,3 +230,25 @@ def test_marginal_borda_with_ties_and_omissions():
 
     p.use_strict_preference()
     assert marginal_borda_scores(p) == strict
+
+
+def test_first_and_last_place_with_two_survivors():
+    p = Profile([[3, 1, 2, 0], [1, 0, 2, 3], [2, 3, 1, 0]], [4, 1, 3])
+    for survivors in ([0, 3], [3, 0]):
+        assert p.plurality_scores(survivors) == {0: 1, 3: 7}
+        assert anti_plurality(p, curr_cands=survivors) == [3]
+
+
+def test_custom_scores_and_last_places_on_a_subset():
+    p = Profile([[3, 1, 2, 0], [1, 0, 2, 3], [2, 3, 1, 0]], [4, 1, 3])
+    selected = [3, 0, 2]
+
+    def second_place(m, rank):
+        return int(rank == 2)
+
+    # Candidate 2 is second on five ballots, 3 on three, and 0 on none.
+    assert scoring_rule(p, curr_cands=selected, score=second_place) == [2]
+    ranking = score_ranking(p, curr_cands=selected, score=second_place)
+    assert ranking.rmap == {2: 1, 3: 2, 0: 3}
+    assert anti_plurality(p, curr_cands=selected) == [2]
+    assert anti_plurality_ranking(p, curr_cands=selected).rmap == {2: 1, 3: 2, 0: 3}

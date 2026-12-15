@@ -678,3 +678,17 @@ def test_tie_breaker_convention():
     
     # With TB [1, 0, 2]: 1 eliminated first, then 0, winner is 2
     assert approval_irv_tb(prof, tie_breaker=[1, 0, 2]) == [2]
+
+
+@pytest.mark.parametrize("method", [
+    instant_runoff, instant_runoff_put, coombs, coombs_put, baldwin, baldwin_put,
+    strict_nanson, weak_nanson, benham, woodall,
+])
+def test_elimination_on_weighted_subset_matches_filtered_ballots(method):
+    rows = [[3, 1, 2, 0], [1, 0, 2, 3], [2, 3, 1, 0], [2, 1, 3, 0]]
+    p = Profile(rows, [4, 1, 3, 0])
+    # Omit candidate 1 and rename the survivors 0, 2, 3 to 0, 1, 2.
+    filtered = Profile([[2, 1, 0]] * 4 + [[0, 1, 2]] + [[1, 2, 0]] * 3)
+    ids = [0, 2, 3]
+    expected = [ids[w] for w in method(filtered)]
+    assert method(p, curr_cands=[3, 0, 2]) == expected

@@ -12,6 +12,7 @@ from itertools import chain, combinations, permutations
 from multiprocessing import Pool
 
 import networkx as nx
+import numpy as np
 
 from pref_voting.helper import SPO, get_mg
 from pref_voting.probabilistic_methods import maximal_lottery

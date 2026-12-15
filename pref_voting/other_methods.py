@@ -12,7 +12,7 @@ from itertools import combinations, permutations
 import numpy as np
 from ortools.linear_solver import pywraplp
 
-from pref_voting.profiles import _find_updated_profile, _num_rank
+from pref_voting.profiles import _find_updated_profile
 from pref_voting.profiles_with_ties import ProfileWithTies, _num_rank_profile_with_ties
 from pref_voting.rankings import Ranking
 from pref_voting.scoring_methods import plurality
@@ -359,6 +359,27 @@ def preliminary_weighted_condorcet(
 ### Bucklin
 
 
+def _bucklin_scores(profile, candidates, threshold, score=None):
+    """Add the next position's votes until a candidate reaches the threshold."""
+    counts = profile._get_rank_counts(candidates).tolist()
+    scores = dict.fromkeys(candidates, 0)
+    weights = []
+    for i in range(len(candidates)):
+        if score is None:
+            for c in candidates:
+                scores[c] += counts[c][i]
+        else:
+            # Sum from first place through position i + 1 each time.
+            # Rounding a running total after each position can break a tie.
+            weights.append(score(len(candidates), i + 1))
+            scores = {
+                c: sum(w * n for w, n in zip(weights, counts[c])) for c in candidates
+            }
+        if max(scores.values()) >= threshold:
+            break
+    return scores
+
+
 @vm(name="Bucklin", input_types=[ElectionTypes.PROFILE])
 def bucklin(profile, curr_cands=None):
     """If a candidate has a strict majority of first-place votes, then that candidate is the winner. If no such candidate exists, then check the candidates that are ranked first or second.  If a candidate has a strict majority of first- or second-place voters, then that candidate is the winner. If no such winner is found move on to the 3rd, 4th, etc. place votes.  Return the candidates with the greatest overall score.
@@ -383,45 +404,9 @@ def bucklin(profile, curr_cands=None):
         bucklin.display(prof)
 
     """
-    strict_maj_size = profile.strict_maj_size()
 
-    candidates = profile.candidates if curr_cands is None else curr_cands
-
-    num_cands = candidates
-
-    rankings = (
-        profile._rankings
-        if curr_cands is None
-        else _find_updated_profile(
-            profile._rankings,
-            np.array([c for c in profile.candidates if c not in curr_cands]),
-            profile.num_cands,
-        )
-    )
-
-    rcounts = profile._rcounts
-
-    num_cands = len(candidates)
-    ranks = range(1, num_cands + 1)
-
-    cand_to_num_voters_rank = dict()
-    for r in ranks:
-        cand_to_num_voters_rank[r] = {
-            c: _num_rank(rankings, rcounts, c, r) for c in candidates
-        }
-        cand_scores = {
-            c: sum(
-                [
-                    cand_to_num_voters_rank[_r][c]
-                    for _r in cand_to_num_voters_rank.keys()
-                ]
-            )
-            for c in candidates
-        }
-        if any([s >= strict_maj_size for s in cand_scores.values()]):
-            break
-    max_score = max(cand_scores.values())
-    return sorted([c for c in candidates if cand_scores[c] >= max_score])
+    winners, _ = bucklin_with_explanation(profile, curr_cands)
+    return winners
 
 
 def bucklin_with_explanation(profile, curr_cands=None):
@@ -453,45 +438,11 @@ def bucklin_with_explanation(profile, curr_cands=None):
         print(f"The candidate scores are {scores}")
 
     """
-    strict_maj_size = profile.strict_maj_size()
 
     candidates = profile.candidates if curr_cands is None else curr_cands
-
-    num_cands = candidates
-
-    rankings = (
-        profile._rankings
-        if curr_cands is None
-        else _find_updated_profile(
-            profile._rankings,
-            np.array([c for c in profile.candidates if c not in curr_cands]),
-            profile.num_cands,
-        )
-    )
-
-    rcounts = profile._rcounts
-
-    num_cands = len(candidates)
-    ranks = range(1, num_cands + 1)
-
-    cand_to_num_voters_rank = dict()
-    for r in ranks:
-        cand_to_num_voters_rank[r] = {
-            c: _num_rank(rankings, rcounts, c, r) for c in candidates
-        }
-        cand_scores = {
-            c: sum(
-                [
-                    cand_to_num_voters_rank[_r][c]
-                    for _r in cand_to_num_voters_rank.keys()
-                ]
-            )
-            for c in candidates
-        }
-        if any([s >= strict_maj_size for s in cand_scores.values()]):
-            break
-    max_score = max(cand_scores.values())
-    return sorted([c for c in candidates if cand_scores[c] >= max_score]), cand_scores
+    scores = _bucklin_scores(profile, candidates, profile.strict_maj_size())
+    best = max(scores.values())
+    return sorted(c for c in candidates if scores[c] == best), scores
 
 
 @vm(
@@ -581,45 +532,9 @@ def simplified_bucklin(profile, curr_cands=None):
         simplified_bucklin.display(prof)
 
     """
-    strict_maj_size = profile.strict_maj_size()
 
-    candidates = profile.candidates if curr_cands is None else curr_cands
-
-    num_cands = candidates
-
-    rankings = (
-        profile._rankings
-        if curr_cands is None
-        else _find_updated_profile(
-            profile._rankings,
-            np.array([c for c in profile.candidates if c not in curr_cands]),
-            profile.num_cands,
-        )
-    )
-
-    rcounts = profile._rcounts
-
-    num_cands = len(candidates)
-    ranks = range(1, num_cands + 1)
-
-    cand_to_num_voters_rank = dict()
-    for r in ranks:
-        cand_to_num_voters_rank[r] = {
-            c: _num_rank(rankings, rcounts, c, r) for c in candidates
-        }
-        cand_scores = {
-            c: sum(
-                [
-                    cand_to_num_voters_rank[_r][c]
-                    for _r in cand_to_num_voters_rank.keys()
-                ]
-            )
-            for c in candidates
-        }
-        if any([s >= strict_maj_size for s in cand_scores.values()]):
-            break
-
-    return sorted([c for c in candidates if cand_scores[c] >= strict_maj_size])
+    winners, _ = simplified_bucklin_with_explanation(profile, curr_cands)
+    return winners
 
 
 def simplified_bucklin_with_explanation(profile, curr_cands=None):
@@ -651,47 +566,11 @@ def simplified_bucklin_with_explanation(profile, curr_cands=None):
         print(f"The candidate scores are {scores}")
 
     """
-    strict_maj_size = profile.strict_maj_size()
 
     candidates = profile.candidates if curr_cands is None else curr_cands
-
-    num_cands = candidates
-
-    rankings = (
-        profile._rankings
-        if curr_cands is None
-        else _find_updated_profile(
-            profile._rankings,
-            np.array([c for c in profile.candidates if c not in curr_cands]),
-            profile.num_cands,
-        )
-    )
-
-    rcounts = profile._rcounts
-
-    num_cands = len(candidates)
-    ranks = range(1, num_cands + 1)
-
-    cand_to_num_voters_rank = dict()
-    for r in ranks:
-        cand_to_num_voters_rank[r] = {
-            c: _num_rank(rankings, rcounts, c, r) for c in candidates
-        }
-        cand_scores = {
-            c: sum(
-                [
-                    cand_to_num_voters_rank[_r][c]
-                    for _r in cand_to_num_voters_rank.keys()
-                ]
-            )
-            for c in candidates
-        }
-        if any([s >= strict_maj_size for s in cand_scores.values()]):
-            break
-
-    return sorted(
-        [c for c in candidates if cand_scores[c] >= strict_maj_size]
-    ), cand_scores
+    cutoff = profile.strict_maj_size()
+    scores = _bucklin_scores(profile, candidates, cutoff)
+    return sorted(c for c in candidates if scores[c] >= cutoff), scores
 
 
 @vm(name="Weighted Bucklin", input_types=[ElectionTypes.PROFILE])
@@ -727,49 +606,12 @@ def weighted_bucklin(
         weighted_bucklin.display(prof)
 
     """
-    if strict_threshold:
-        threshold = profile.strict_maj_size()
-    else:
-        threshold = profile.num_voters / 2
 
+    threshold = profile.strict_maj_size() if strict_threshold else profile.num_voters / 2
     candidates = profile.candidates if curr_cands is None else curr_cands
-
-    num_cands = candidates
-
-    rankings = (
-        profile._rankings
-        if curr_cands is None
-        else _find_updated_profile(
-            profile._rankings,
-            np.array([c for c in profile.candidates if c not in curr_cands]),
-            profile.num_cands,
-        )
-    )
-
-    rcounts = profile._rcounts
-
-    num_cands = len(candidates)
-    ranks = range(1, num_cands + 1)
-
-    cand_to_num_voters_rank = dict()
-    for r in ranks:
-        cand_to_num_voters_rank[r] = {
-            c: _num_rank(rankings, rcounts, c, r) for c in candidates
-        }
-        cand_scores = {
-            c: sum(
-                [
-                    score(len(candidates), _r) * cand_to_num_voters_rank[_r][c]
-                    for _r in cand_to_num_voters_rank.keys()
-                ]
-            )
-            for c in candidates
-        }
-        if any([s >= threshold for s in cand_scores.values()]):
-            break
-    max_score = max(cand_scores.values())
-
-    return sorted([c for c in candidates if cand_scores[c] >= max_score])
+    scores = _bucklin_scores(profile, candidates, threshold, score)
+    best = max(scores.values())
+    return sorted(c for c in candidates if scores[c] == best)
 
 
 def _dodgson_score(profile, cand):

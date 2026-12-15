@@ -504,3 +504,91 @@ def test_randomly_truncate_does_not_disturb_global_rng():
     prof.randomly_truncate(seed=0)  # must NOT consume from the global stream
     got = np.random.random()
     assert got == expected
+
+
+def test_borda_scores_on_complete_and_restricted_ballots():
+    p = Profile([[2, 0, 1], [1, 2, 0]], rcounts=[3, 2])
+
+    assert p.borda_scores() == {0: 3, 1: 4, 2: 8}
+    assert list(p.borda_scores(curr_cands=[2, 0]).items()) == [(2, 5), (0, 0)]
+    assert p.borda_scores(curr_cands=[1]) == {1: 0}
+    assert p.borda_scores(curr_cands=[]) == {}
+    assert p.borda_scores() == {0: 3, 1: 4, 2: 8}
+
+
+@pytest.mark.parametrize("dtype", [np.int8, np.uint64, np.int64])
+def test_weighted_positions_and_pairwise_counts(dtype):
+    # Repeated rankings, a zero count, and more voters than fit in int8.
+    rows = [[2, 0, 3, 1], [3, 1, 0, 2], [2, 0, 3, 1], [1, 0, 2, 3]]
+    weights = [120, 5, 100, 0]
+    p = Profile(rows, np.array(weights, dtype=dtype))
+    for c in p.candidates:
+        for rank in range(1, 5):
+            assert p.num_rank(c, rank) == sum(
+                w for r, w in zip(rows, weights) if r[rank - 1] == c
+            )
+        for d in p.candidates:
+            expected = sum(w for r, w in zip(rows, weights) if r.index(c) < r.index(d))
+            assert p.support(c, d) == expected
+            assert p.margin_matrix[c, d] == p.margin(c, d) == expected - p.support(d, c)
+
+    restored = pickle.loads(pickle.dumps(p))
+    assert restored.num_rank(2, 1) == 220
+    assert restored.borda_scores() == p.borda_scores()
+    assert restored.plurality_scores([3, 1, 0]) == {3: 5, 1: 0, 0: 220}
+
+
+def test_weighted_rank_counts_do_not_round_to_float():
+    count = 2**53 + 1
+    p = Profile([[0, 1, 2], [1, 2, 0]], [count, 3])
+    assert p.support(0, 1) == p.num_rank(0, 1) == count
+    assert p.borda_scores([1, 0]) == p.plurality_scores([0, 1]) == {0: count, 1: 3}
+
+
+def test_restore_profile_with_old_narrow_voter_counts():
+    p = Profile([[0, 1], [0, 1]], [120, 100])
+    state = p.__getstate__()
+    state["_rcounts"] = np.array([120, 100], dtype=np.int8)
+    restored = Profile.__new__(Profile)
+    restored.__setstate__(state)
+    assert restored.support(0, 1) == 220
+    assert restored.num_rank(0, 1) == 220
+    assert restored.borda_scores() == {0: 220, 1: 0}
+
+
+def test_reject_unsigned_voter_count_that_would_become_negative():
+    with pytest.raises(OverflowError):
+        Profile([[0, 1]], np.array([2**63], dtype=np.uint64))
+
+
+def test_subset_scores_and_removal_preserve_original_candidate_ids():
+    rows = [[3, 1, 2, 0], [1, 0, 2, 3], [2, 3, 1, 0]]
+    p = Profile(rows, [4, 1, 3])
+
+    # Check scores when no candidates or only one candidate remains.
+    assert p.plurality_scores([]) == p.borda_scores([]) == {}
+    assert p.plurality_scores([2]) == {2: 8}
+    assert p.borda_scores([2]) == {2: 0}
+
+    # Restricting attention to a subset of candidates preserves their IDs.
+    assert p.plurality_scores([3, 0, 2]) == {3: 4, 0: 1, 2: 3}
+    assert p.borda_scores([3, 0, 2]) == {3: 11, 0: 2, 2: 11}
+
+    # Remove candidate 1 and create a new profile.
+    reduced, ids = p.remove_candidates([1])
+
+    # Check the mapping from new candidate IDs to original candidate IDs.
+    assert ids == {0: 0, 1: 2, 2: 3}
+
+    # Check that the candidates have been correctly renumbered.
+    assert reduced.rankings_counts[0].tolist() == [
+        [2, 1, 0],
+        [0, 1, 2],
+        [1, 2, 0],
+    ]
+
+    # Voter counts should be preserved.
+    assert reduced.rankings_counts[1].tolist() == [4, 1, 3]
+
+    # The original profile should remain unchanged.
+    assert p.rankings_counts[0].tolist() == rows

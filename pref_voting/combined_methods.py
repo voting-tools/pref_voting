@@ -8,9 +8,8 @@
 """
 
 from pref_voting.voting_method import *
-from pref_voting.scoring_methods import plurality, borda
+from pref_voting.scoring_methods import plurality, borda, _positional_scores
 from pref_voting.iterative_methods import iterated_removal_cl, instant_runoff, instant_runoff_put, instant_runoff_for_truncated_linear_orders
-from pref_voting.profiles import _find_updated_profile, _num_rank
 
 from pref_voting.c1_methods import condorcet, smith_set, copeland, top_cycle
 from pref_voting.margin_based_methods import minimax, minimax_scores
@@ -362,26 +361,16 @@ def voting_method_with_scoring_tiebreaker(vm, score, name):
 
         vm_ws = vm(profile, curr_cands=curr_cands)
 
-        if len(vm_ws) == 1: 
+        if len(vm_ws) == 1:
             return vm_ws
-        
-        # get (restricted) rankings
-        _rankings, rcounts = profile.rankings_counts
 
-        cands_to_ignore = np.array([c for c in profile.candidates if c not in curr_cands]) if curr_cands is not None else np.array([])
-
-        rankings = _rankings if curr_cands is None else _find_updated_profile(np.array(_rankings), cands_to_ignore, len(profile.candidates))
-        
-        curr_cands = profile.candidates if curr_cands is None else curr_cands
-
-        # find the candidate scores using the score function
-        cand_scores = {c: sum(_num_rank(rankings, rcounts, c, level) * score(len(curr_cands), level) for level in range(1, len(curr_cands) + 1)) for c in curr_cands}
-    
+        candidates = profile.candidates if curr_cands is None else curr_cands
+        cand_scores = _positional_scores(profile, candidates, score)
         max_ws_score = max([cand_scores[w] for w in vm_ws])
 
         return sorted([w for w in vm_ws if cand_scores[w] == max_ws_score])
 
-    return _vm 
+    return _vm
 
 @vm(name="Copeland-Global-Borda",
     input_types=[ElectionTypes.PROFILE])

@@ -6,6 +6,7 @@ from pref_voting.generate_utility_profiles import (
     generate_utility_profile_normal,
     generate_spatial_utility_profile,
 )
+from pref_voting.utility_functions import mixed_rm_utility
 from pref_voting.utility_profiles import UtilityProfile
 
 
@@ -113,3 +114,22 @@ def test_spatial_one_dimension():
     assert isinstance(up, UtilityProfile)
     assert up.num_cands == 3
     assert up.num_voters == 4
+
+
+@pytest.mark.parametrize("beta", [None, 0, 0.3, 0.5, np.float32(0.7), 1])
+def test_spatial_rm_matches_individual_utilities(beta, monkeypatch):
+    # Repeat the same draws locally without changing the global random state.
+    rng = np.random.RandomState(42)
+    monkeypatch.setattr(np.random, "multivariate_normal", rng.multivariate_normal)
+    result = generate_spatial_utility_profile(
+        4, 7, num_dims=3, utility_function="RM", utility_function_param=beta
+    )
+
+    rng.seed(42)
+    candidates = rng.multivariate_normal(np.zeros(3), np.eye(3), 4)
+    voters = rng.multivariate_normal(np.zeros(3), np.eye(3), 7)
+    # The generator has always used beta=1 when the parameter is omitted.
+    weight = 1 if beta is None else beta
+    for voter, row in zip(voters, result.utilities):
+        for c, candidate in enumerate(candidates):
+            assert row(c) == mixed_rm_utility(voter, candidate, beta=weight)

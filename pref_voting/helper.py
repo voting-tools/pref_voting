@@ -2,6 +2,7 @@ import random
 from itertools import chain, combinations
 
 import networkx as nx
+import numpy as np
 
 from pref_voting.profiles import Profile
 from pref_voting.profiles_with_ties import ProfileWithTies

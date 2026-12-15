@@ -18,10 +18,8 @@ import warnings
 from math import ceil
 
 import numpy as np
-from numba import jit
 from tabulate import tabulate
 
-from pref_voting.voting_method import _num_rank_first
 from pref_voting.weighted_majority_graphs import (
     MajorityGraph,
     MarginGraph,
@@ -30,132 +28,16 @@ from pref_voting.weighted_majority_graphs import (
 
 warnings.simplefilter(action="ignore", category=FutureWarning)
 
-# #######
-# Internal compiled functions to optimize reasoning with profiles
-# #######
 
-
-@jit(nopython=True, fastmath=True)
-def isin(arr, val):
-    """optimized function testing if the value val is in the array arr"""
-    for i in range(arr.shape[0]):
-        if arr[i] == val:
-            return True
-    return False
-
-
-@jit(nopython=True, fastmath=True)
-def _support(ranks, rcounts, c1, c2):
-    """The number of voters that rank candidate c1 over candidate c2
-
-    Parameters
-    ----------
-    rankings:  2d numpy array
-        list of linear orderings of the candidates
-    rcounts:   1d numpy array
-        list of number of voters for each ranking
-    c1: int
-        a candidate
-    c2: int
-        a candidate.
-
-    Key assumptions:
-        * the candidates are named 0...num_cands - 1, and c1 and c2 are
-          numbers between 0 and num_cands - 1
-        * voters submit linear orders over the candidate
-    """
-
-    diffs = (
-        ranks[0:, c1] - ranks[0:, c2]
-    )  # for each voter, the difference of the ranks of c1 and c2
-    diffs[diffs > 0] = 0  # c1 is ranked below c2
-    diffs[diffs < 0] = 1  # c1 is ranked above c2
-    num_rank_c1_over_c2 = np.multiply(
-        diffs, rcounts
-    )  # mutliply by the number of each ranking
-    return np.sum(num_rank_c1_over_c2)
-
-
-@jit(nopython=True, fastmath=True)
-def _margin(tally, c1, c2):
-    """The margin of c1 over c2: the number of voters that rank c1 over c2 minus
-    the number of voters that rank c2 over c1
-
-    Parameters
-    ----------
-    tally:  2d numpy array
-        the support for each pair of candidates
-    """
-    return tally[c1][c2] - tally[c2][c1]
-
-
-@jit(nopython=True, fastmath=True)
-def _num_rank(rankings, rcounts, cand, level):
-    """The number of voters that rank cand at level
-
-    Parameters
-    ----------
-    rankings:  2d numpy array
-        list of linear orderings of the candidates
-    rcounts:   1d numpy array
-        list of number of voters for each ranking
-    """
-    cands_at_level = rankings[0:, level - 1]  # get all the candidates at level
-    is_cand = cands_at_level == cand  # set to 0 each candidate not equal to cand
-    return np.sum(is_cand * rcounts)
-
-
-@jit(nopython=True, fastmath=True)
-def _borda_score(rankings, rcounts, num_cands, cand):
-    """The Borda score for cand
-
-    Parameters
-    ----------
-    rankings:  2d numpy array
-        list of linear orderings of the candidates
-    rcounts:   1d numpy array
-        list of number of voters for each ranking
-    """
-
-    bscores = np.arange(num_cands)[::-1]
-    levels = np.arange(1, num_cands + 1)
-    num_ranks = np.array(
-        [_num_rank(rankings, rcounts, cand, level) for level in levels]
-    )
-    return np.sum(num_ranks * bscores)
-
-
-@jit(nopython=True, fastmath=True)
 def _find_updated_profile(rankings, cands_to_ignore, num_cands):
-    """Optimized method to remove all candidates from cands_to_ignore
-    from a list of rankings.
+    """Remove candidates from each ranking, preserving order and candidate IDs."""
+    if len(cands_to_ignore) == 0:
+        return rankings
 
-    Parameters
-    ----------
-    rankings:  2d numpy array
-        list of linear orderings of the candidates
-    cands_to_ignore:  1d numpy array
-        list of candidates to ignore
-    num_cands: int
-        the number of candidates in the original profile
-    """
-    updated_cand_num = num_cands - cands_to_ignore.shape[0]
-    updated_prof_ranks = np.empty(
-        shape=(rankings.shape[0], updated_cand_num), dtype=np.int32
-    )
-
-    for vidx in range(rankings.shape[0]):
-        levels_idx = np.empty(num_cands - cands_to_ignore.shape[0], dtype=np.int32)
-        _r = rankings[vidx]
-        _r_level = 0
-        for lidx in range(0, levels_idx.shape[0]):
-            for _r_idx in range(_r_level, len(_r)):
-                if not isin(cands_to_ignore, _r[_r_idx]):
-                    levels_idx[lidx] = _r_idx
-                    _r_level = _r_idx + 1
-                    break
-        updated_prof_ranks[vidx] = np.array([_r[l] for l in levels_idx])
-    return updated_prof_ranks
+    keep = np.ones(num_cands, dtype=bool)
+    keep[np.asarray(cands_to_ignore, dtype=int)] = False
+    # Each complete ranking contains every remaining candidate exactly once.
+    return rankings[keep[rankings]].reshape(len(rankings), int(keep.sum()))
 
 
 # #######
@@ -201,30 +83,10 @@ class Profile(object):
         # linear ordering of the candidates for each voter
         self._rankings = np.array(rankings)
 
-        assert all([all([c in self.candidates for c in r]) for r in rankings]), (
-            f"The candidates must be from the set {self.candidates}."
-        )
-
-        # for number of each ranking
         self._rcounts = (
-            np.array([1] * len(rankings)) if rcounts is None else np.array(rcounts)
+            np.ones(len(rankings), dtype=int) if rcounts is None else np.array(rcounts)
         )
-
-        # for each voter, the ranks of each candidate
-        self._ranks = np.array(
-            [
-                [np.where(_r == c)[0][0] + 1 for c in self.candidates]
-                for _r in self._rankings
-            ]
-        )
-
-        # 2d array where the c,d entry is the support of c over d
-        self._tally = np.array(
-            [
-                [_support(self._ranks, self._rcounts, c1, c2) for c2 in self.candidates]
-                for c1 in self.candidates
-            ]
-        )
+        self._compute_ranks_and_tallies()
 
         # mapping candidates to candidate names
         self.cmap = cmap if cmap is not None else {c: str(c) for c in self.candidates}
@@ -235,6 +97,71 @@ class Profile(object):
 
         self.is_truncated_linear = True
         """The profile is a (truncated) linear order profile. This is needed for compatability with the ProfileWithTies class. """
+
+    def _compute_ranks_and_tallies(self):
+        """Build the tables used by support(), num_rank() and the scoring rules."""
+        # Both new profiles and older saved profiles can have narrow counts.
+        if self._rcounts.dtype == np.uint64 and np.any(
+            self._rcounts > np.iinfo(np.int64).max
+        ):
+            raise OverflowError("A voter count exceeds the signed 64-bit maximum.")
+        if self._rcounts.dtype.kind in "iub":
+            self._rcounts = self._rcounts.astype(np.int64, copy=False)
+
+        if self.num_cands == 0:
+            self._ranks = np.empty((len(self._rankings), 0), dtype=int)
+            self._tally = np.empty((0, 0), dtype=int)
+            self._rank_counts = np.empty((0, 0), dtype=int)
+            return
+
+        # A complete ballot contains each candidate once.
+        assert self._rankings.shape[1] == self.num_cands and np.all(
+            np.sort(self._rankings, axis=1) == self.candidates
+        ), f"The candidates must be from the set {self.candidates}."
+
+        # In [2, 0, 1], candidates 0, 1 and 2 have ranks 2, 3 and 1.
+        self._ranks = np.argsort(self._rankings, axis=1) + 1
+        self._rank_counts = self._count_ranks(self._rankings)
+
+        # Store each candidate's ranks together in one row.
+        ranks_by_candidate = self._ranks.T.copy()
+        self._tally = np.empty_like(self._rank_counts)
+
+        for c in self.candidates:
+            # Row d marks the ballots on which c ranks above d.
+            prefers_c = ranks_by_candidate[c] < ranks_by_candidate
+
+            # Sum the voter counts of the marked ballots for each opponent.
+            self._tally[c] = np.dot(prefers_c, self._rcounts)
+
+    def _count_ranks(self, rankings):
+        """Count voters at each (candidate, position), including repeated ballots."""
+        counts = np.zeros(
+            (self.num_cands, rankings.shape[1]), dtype=self._rcounts.dtype
+        )
+        positions = np.arange(rankings.shape[1])
+        np.add.at(counts, (rankings, positions), self._rcounts[:, None])
+        return counts
+
+    def _get_rank_counts(self, candidates):
+        """Return the number of voters who rank each candidate at each
+        position after restricting the profile to the given candidates.
+
+        Entry [c, 0] is the number of voters who rank candidate c first,
+        entry [c, 1] is the number who rank candidate c second, and so on.
+        """
+
+        # If all candidates are included, use the counts already
+        # calculated when the profile was created.
+        if len(candidates) == self.num_cands:
+            return self._rank_counts
+
+        # Removing candidates can change the positions of the remaining
+        # candidates, so we must recalculate the rank counts.
+        removed = [c for c in self.candidates if c not in candidates]
+        rankings = _find_updated_profile(self._rankings, removed, self.num_cands)
+
+        return self._count_ranks(rankings)
 
     @property
     def rankings_counts(self):
@@ -306,7 +233,7 @@ class Profile(object):
         :rtype: int
 
         """
-        return _margin(self._tally, c1, c2)
+        return self._tally.item(c1, c2) - self._tally.item(c2, c1)
 
     def majority_prefers(self, c1, c2):
         """Returns true if more voters rank :math:`c1` over :math:`c2` than :math:`c2` over :math:`c1`; otherwise false.
@@ -319,12 +246,12 @@ class Profile(object):
 
         """
 
-        return _margin(self._tally, c1, c2) > 0
+        return self._tally.item(c1, c2) > self._tally.item(c2, c1)
 
     def is_tied(self, c1, c2):
         """Returns True if ``c1`` tied with ``c2``.  That is, the same number of voters rank ``c1`` over ``c2`` as ``c2`` over ``c1``."""
 
-        return _margin(self._tally, c1, c2) == 0
+        return self._tally.item(c1, c2) == self._tally.item(c2, c1)
 
     def _get_margin_matrix(self, candidates):
         """Return the margin matrix with rows and columns in the order of candidates."""
@@ -392,7 +319,36 @@ class Profile(object):
 
         """
 
-        return _num_rank(self._rankings, self._rcounts, c, level=level)
+        if c not in self.candidates:
+            return 0
+        return self._rank_counts.item(c, level - 1)
+
+    def _first_or_last_place_scores(self, candidates, *, last=False):
+        """Count each ranking once, even when several candidates have been removed."""
+        if len(candidates) == 0:
+            return {}
+        if len(candidates) == self.num_cands:
+            column = -1 if last else 0
+            return {c: self._rank_counts.item(c, column) for c in candidates}
+
+        # With two candidates, a first-place vote for a is exactly a vote
+        # for a over b. A last-place vote for a is a vote for b over a.
+        if len(candidates) == 2:
+            a, b = candidates
+            first_a = self._tally.item(a, b)
+            first_b = self._tally.item(b, a)
+            return {a: first_b, b: first_a} if last else {a: first_a, b: first_b}
+
+        # The first True in each row identifies the highest remaining candidate.
+        # Reading the rankings backwards gives the lowest remaining candidate.
+        rankings = self._rankings[:, ::-1] if last else self._rankings
+        remaining = np.zeros(self.num_cands, dtype=bool)
+        remaining[list(candidates)] = True
+        positions = remaining[rankings].argmax(axis=1)
+        choices = rankings[np.arange(len(rankings)), positions]
+        counts = np.zeros(self.num_cands, dtype=self._rank_counts.dtype)
+        np.add.at(counts, choices, self._rcounts)
+        return {c: counts.item(c) for c in candidates}
 
     def plurality_scores(self, curr_cands=None):
         """The plurality scores in the profile restricted to the candidates in ``curr_cands``.
@@ -403,15 +359,8 @@ class Profile(object):
         :type curr_cands: list[int], optional
         :returns: a dictionary associating each candidate in ``curr_cands`` with its plurality score.
         """
-        rankings, rcounts = self.rankings_counts
-
-        curr_cands = self.candidates if curr_cands is None else curr_cands
-        cands_to_ignore = np.array([c for c in self.candidates if c not in curr_cands])
-
-        return {
-            c: _num_rank_first(rankings, rcounts, cands_to_ignore, c)
-            for c in curr_cands
-        }
+        candidates = self.candidates if curr_cands is None else curr_cands
+        return self._first_or_last_place_scores(candidates)
 
     def borda_scores(self, curr_cands=None):
         """The Borda scores in the profile restricted to the candidates in ``curr_cands``.
@@ -423,21 +372,16 @@ class Profile(object):
         :returns: a dictionary associating each candidate in ``curr_cands`` with its Borda score.
         """
 
-        rankings = (
-            self._rankings
-            if curr_cands is None
-            else _find_updated_profile(
-                self._rankings,
-                np.array([c for c in self.candidates if c not in curr_cands]),
-                len(self.candidates),
-            )
-        )
-        curr_cands = self.candidates if curr_cands is None else curr_cands
+        candidates = self.candidates if curr_cands is None else curr_cands
+        if len(candidates) == 0:
+            return {}
 
-        num_cands = len(curr_cands)
-        return {
-            c: _borda_score(rankings, self._rcounts, num_cands, c) for c in curr_cands
-        }
+        # Each voter gives c one point for every remaining candidate below c.
+        # For linear orders this is exactly the sum of c's pairwise supports.
+        supports = self._tally
+        if candidates is not self.candidates:
+            supports = supports[np.ix_(candidates, candidates)]
+        return dict(zip(candidates, supports.sum(axis=1).tolist()))
 
     def dominators(self, cand, curr_cands=None):
         """Returns the list of candidates that are majority preferred to ``cand`` in the profile restricted to the candidates in ``curr_cands``."""
@@ -561,35 +505,58 @@ class Profile(object):
         return MarginGraph.from_profile(self).is_uniquely_weighted()
 
     def remove_candidates(self, cands_to_ignore):
-        r"""Remove all candidates from ``cands_to_ignore`` from the profile.
+        r"""Return a new profile with the candidates in ``cands_to_ignore`` removed.
 
-        :param cands_to_ignore: list of candidates to remove from the profile
+        The remaining candidates are renumbered consecutively starting at zero.
+        The original profile is unchanged.
+
+        :param cands_to_ignore: The candidates to remove from the profile.
         :type cands_to_ignore: list[int]
-        :returns: a profile with candidates from ``cands_to_ignore`` removed and a dictionary mapping the candidates from the new profile to the original candidate names.
+        :returns: A new profile and a dictionary mapping each candidate in the
+            new profile to its original candidate ID.
 
-        .. warning:: Since the candidates in a Profile must be named :math:`0, 1, \ldots, n-1` (where :math:`n` is the number of candidates), you must use the candidate map returned to by the function to recover the original candidate names.
+        .. warning::
+
+            Since the candidates in a Profile must be named
+            :math:`0, 1, \ldots, n-1`, where :math:`n` is the number of
+            candidates, use the returned dictionary to recover the original
+            candidate IDs.
 
         :Example:
 
         .. exec_code::
 
             from pref_voting.profiles import Profile
-            prof = Profile([[0,1,2], [1,2,0], [2,0,1]])
+
+            prof = Profile([[0, 1, 2], [1, 2, 0], [2, 0, 1]])
             prof.display()
-            new_prof, orig_cnames = prof.remove_candidates([1])
-            new_prof.display() # displaying new candidates names
-            new_prof.display(cmap=orig_cnames) # use the original candidate names
+
+            new_prof, original_ids = prof.remove_candidates([1])
+            new_prof.display()
+            new_prof.display(cmap=original_ids)
         """
+
+        # Remove the specified candidates from each ranking, preserving
+        # the relative order and original IDs of the remaining candidates.
         updated_rankings = _find_updated_profile(
             self._rankings, np.array(cands_to_ignore), self.num_cands
         )
-        new_names = {c: cidx for cidx, c in enumerate(sorted(updated_rankings[0]))}
-        orig_names = {v: k for k, v in new_names.items()}
-        return Profile(
-            [[new_names[c] for c in r] for r in updated_rankings],
-            rcounts=self._rcounts,
-            cmap=self.cmap,
-        ), orig_names
+
+        # Each remaining candidate's position in this sorted list is its new ID.
+        # For example, if [0, 2, 3] remain, their new IDs are [0, 1, 2].
+        remaining = sorted(c for c in self.candidates if c not in cands_to_ignore)
+
+        # Replace each candidate's original ID with its position in remaining.
+        # For example, the ranking [3, 2, 0] becomes [2, 1, 0].
+        new_rankings = np.searchsorted(remaining, updated_rankings)
+
+        new_profile = Profile(new_rankings, rcounts=self._rcounts, cmap=self.cmap)
+
+        # Map the new candidate IDs back to the original candidate IDs.
+        # In the example above, this gives {0: 0, 1: 2, 2: 3}.
+        original_ids = dict(enumerate(remaining))
+
+        return new_profile, original_ids
 
     def apply_cand_permutation(self, perm):
         r"""Apply a permutation of the candidates to all rankings in the profile.
@@ -964,6 +931,7 @@ class Profile(object):
         # Remove derived attributes that can be recomputed
         del state["_ranks"]
         del state["_tally"]
+        del state["_rank_counts"]
         del state["cand_to_cindex"]
         del state["cindex_to_cand"]
         return state
@@ -971,18 +939,6 @@ class Profile(object):
     def __setstate__(self, state):
         """Restore the state of the object from pickling."""
         self.__dict__.update(state)
-        # Recompute derived attributes
-        self._ranks = np.array(
-            [
-                [np.where(_r == c)[0][0] + 1 for c in self.candidates]
-                for _r in self._rankings
-            ]
-        )
-        self._tally = np.array(
-            [
-                [_support(self._ranks, self._rcounts, c1, c2) for c2 in self.candidates]
-                for c1 in self.candidates
-            ]
-        )
+        self._compute_ranks_and_tallies()
         self.cand_to_cindex = lambda c: c
         self.cindex_to_cand = lambda i: i

@@ -17,6 +17,7 @@ import warnings
 import numpy as np
 
 from pref_voting.utility_functions import *
+from pref_voting.utility_functions import _mixed_rm_float64
 from pref_voting.utility_profiles import UtilityProfile
 
 warnings.simplefilter(action="ignore", category=FutureWarning)
@@ -146,6 +147,9 @@ def generate_spatial_utility_profile(
     cov = np.diag([1] * num_dims)  # diagonal covariance
 
     _utility_fnc = utility_functions[utility_function]["func"]
+    # Both samples below contain float64 vectors of length num_dims.
+    if _utility_fnc is mixed_rm_utility and num_dims > 0:
+        _utility_fnc = _mixed_rm_float64
 
     if (
         utility_functions[utility_function]["param"] is not None

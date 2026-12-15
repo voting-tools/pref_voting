@@ -101,3 +101,16 @@ def test_simplified_bucklin_with_explanation(condorcet_cycle, linear_profile_0):
 def test_kemeny_young_rankings(condorcet_cycle, linear_profile_0):
     assert kemeny_young_rankings(condorcet_cycle) == ([(0, 1, 2), (1, 2, 0), (2, 0, 1)],4)
     assert kemeny_young_rankings(linear_profile_0) == ([(0, 1, 2)], 3)
+
+
+def test_bucklin_on_reordered_subset():
+    p = Profile([[3, 1, 2, 0], [1, 0, 2, 3], [2, 3, 1, 0]], [4, 1, 3])
+    selected = [3, 0, 2]
+    # Neither 2 nor 3 has a first-place majority. Both do at depth two.
+    scores = {0: 1, 2: 8, 3: 7}
+    assert bucklin(p, curr_cands=selected) == [2]
+    assert simplified_bucklin(p, curr_cands=selected) == [2, 3]
+    assert bucklin_with_explanation(p, selected) == ([2], scores)
+    assert simplified_bucklin_with_explanation(p, selected) == ([2, 3], scores)
+    assert weighted_bucklin(p, curr_cands=selected) == [3]
+    assert weighted_bucklin(p, curr_cands=selected, strict_threshold=True) == [2, 3]

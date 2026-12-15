@@ -61,7 +61,7 @@ class _Mapping(object):
         val_map=None,  # a dictionary mapping values to their names
     ):
 
-        assert domain is None or all([x in domain for x in mapping.keys()]), (
+        assert domain is None or set(mapping).issubset(domain), (
             f"Not all keys in {mapping} are in the domain {domain}."
         )
 
@@ -698,13 +698,6 @@ class Grade(_Mapping):
         compare_function=None,
     ):
         """Constructor method for a Grade function."""
-
-        assert all([g in grades for g in grade_map.values()]), (
-            f"All the grades in the grade map {grade_map} must be in the grades {grades}"
-        )
-        assert candidates is None or all([x in candidates for x in grade_map.keys()]), (
-            f"The candidates {candidates} must contain all elements in the grade map {grade_map}"
-        )
 
         self.candidates = (
             sorted(candidates)

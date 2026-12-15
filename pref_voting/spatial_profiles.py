@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 import matplotlib.patheffects as path_effects
 import seaborn as sns
 from pref_voting.utility_functions import *
+from pref_voting.utility_functions import _mixed_rm_float64
 from pref_voting.utility_profiles import UtilityProfile
 
 class SpatialProfile(object): 
@@ -123,6 +124,46 @@ class SpatialProfile(object):
                 return UtilityProfile(utility_profile), virtual_cand_positions
             else:
                 return UtilityProfile(utility_profile)
+
+        # The built-in utilities only read positions. Convert each position
+        # to an array once, then call the same utility for every pair.
+        built_in_utilities = (
+            linear_utility, quadratic_utility, city_block_utility,
+            rm_utility, mixed_rm_utility, shepsle_utility, matthews_utility,
+        )
+        if any(utility_function is fn for fn in built_in_utilities):
+            candidate_positions = {
+                c: np.array(self.candidate_position(c)) for c in self.candidates
+            }
+
+            # Check candidate positions once per profile and each voter once.
+            # Keep the usual calculation for other precisions or dimensions.
+            shape = (self.num_dims,)
+            use_float64 = (
+                utility_function is mixed_rm_utility
+                and self.num_dims > 0
+                and all(
+                    p.dtype == np.float64 and p.shape == shape
+                    for p in candidate_positions.values()
+                )
+            )
+
+            utility_profile = []
+            for v in self.voters:
+                voter_position = np.array(self.voter_position(v))
+                utility = utility_function
+                if (
+                    use_float64
+                    and voter_position.dtype == np.float64
+                    and voter_position.shape == shape
+                ):
+                    utility = _mixed_rm_float64
+
+                utility_profile.append({
+                    c: utility(voter_position, candidate_position)
+                    for c, candidate_position in candidate_positions.items()
+                })
+            return UtilityProfile(utility_profile)
         else:
             utility_profile = [
                 {c: utility_function(np.array(self.voter_position(v)), np.array(self.candidate_position(c))) for c in self.candidates}

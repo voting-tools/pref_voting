@@ -7,7 +7,9 @@ Functions to reason about profiles of grades.
 """
 
 import ast
+from collections import defaultdict
 from functools import partial
+from operator import index
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -160,6 +162,41 @@ class GradeProfile(object):
     def num_cands(self):
         """Return the number of candidates in the profile."""
         return len(self.candidates)
+
+    def _get_margin_sums(self, candidates):
+        """Return the row sums of the margin matrix without building it."""
+
+        scores = dict.fromkeys(candidates, 0)
+        rank = {grade: i for i, grade in enumerate(self.grade_order)}
+
+        for ballot, count in zip(self._grades, self.gcounts):
+            # Group candidates receiving the same grade.
+            groups = defaultdict(list)
+            graded = 0
+
+            for c, grade in ballot.mapping.items():
+                if c in scores:
+                    groups[grade].append(c)
+                    graded += 1
+
+            # Visit the groups from best to worst.
+            weight = index(count)
+            above = 0
+
+            for grade in sorted(groups, key=rank.__getitem__):
+                tied = groups[grade]
+                below = graded - above - len(tied)
+
+                # Each candidate gains one point per candidate below
+                # and loses one point per candidate above.
+                points = weight * (below - above)
+
+                for c in tied:
+                    scores[c] += points
+
+                above += len(tied)
+
+        return scores
 
     def _get_margin_matrix(self, candidates):
         """Return pairwise margins for the candidates in the given list."""

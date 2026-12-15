@@ -15,13 +15,13 @@ license-files = ["LICENSE.txt"]
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "numpy>=1.23,<3",
     "scipy>=1.0.0,<2",
     "networkx>=3.0,<4",
     "tabulate>=0.9.0,<0.10",
     "random2>=1.0.1,<2",
     "matplotlib>=3.5.2,<4",
     "nashpy>=0.0.40,<0.0.41",
-    "numba>=0.61.0,<0.63",
     "ortools>=9.8.0,<10",
     "prefsampling>=0.1.16,<0.2",
     "filelock>=3.12.2,<4",

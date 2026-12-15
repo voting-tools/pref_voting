@@ -8,6 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 None
+## [1.20.0] - 2026-12-15
+
+### Changed
+
+- The standard installation of `pref_voting` no longer requires Numba or llvmlite. The optional VoteKit interface can still install both packages.
+- `Profile` uses NumPy to count voters at each rank and compute pairwise support. `Profile.borda_scores()` now sums each candidate’s support against the other candidates. If you pass `curr_cands`, only those candidates count.
+- Plurality, Anti-Plurality, and Bucklin reuse rank counts for the full profile. Instant Runoff, Coombs, Baldwin, and Nanson now use the same scoring methods as `Profile` in each round.
+- For a `GradeProfile`, `marginal_borda_scores()` now computes scores directly from the submitted grades without building the full margin matrix. Each ballot contributes only to comparisons between candidates it grades.
+- `SpatialProfile.to_utility_profile()` reuses voter and candidate positions when evaluating built-in utility functions. Mixed RM, Shepsle, and Matthews now use SciPy and Python. Their formulas and default parameters are unchanged.
+- `Profile` converts integer voter counts to signed 64-bit integers when creating or loading a profile. It raises `OverflowError` if an unsigned 64-bit count exceeds `2**63 - 1`.
+
+### Removed
+
+- **⚠ breaking** Removed `isin` from `pref_voting.profiles` and `pref_voting.voting_method`. Remove the import and replace `isin(arr, val)` with `val in arr`.
+- **⚠ breaking** Removed the obsolete `pref_voting.pref_grade_profile_OLD` module. Import `PrefGradeProfile` from `pref_voting.pref_grade_profile`.
+
+### Fixed
+
+- `matthews_utility()` now gives the same result for a reversed NumPy array such as `position[::-1]` and a copy of that array.
+
 
 ## [1.19.2] - 2026-12-14
 
