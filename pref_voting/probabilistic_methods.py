@@ -318,11 +318,10 @@ def mixture(pvm1, pvm2, alpha):
     """
 
     def _mixture(profile, curr_cands=None, **kwargs):
-        return {
-            c: alpha * pvm1(profile, curr_cands=curr_cands, **kwargs)[c]
-            + (1 - alpha) * pvm2(profile, curr_cands=curr_cands, **kwargs)[c]
-            for c in profile.candidates
-        }
+        candidates = profile.candidates if curr_cands is None else curr_cands
+        probs1 = pvm1(profile, curr_cands=curr_cands, **kwargs)
+        probs2 = pvm2(profile, curr_cands=curr_cands, **kwargs)
+        return {c: alpha * probs1[c] + (1 - alpha) * probs2[c] for c in candidates}
 
     return ProbVotingMethod(
         _mixture, name=f"Mixture of {pvm1.name} and {pvm2.name} with alpha={alpha}"
